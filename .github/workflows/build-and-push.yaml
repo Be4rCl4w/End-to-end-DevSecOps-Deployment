@@ -1,0 +1,107 @@
+name: App Deployment Pipeline for DevSecOps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+# Prevent two deployments running at the same time
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ACR_NAME: ${{ vars.ACR_NAME }}                 # e.g., myuniqueregistry (without .azurecr.io)
+  ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }} # e.g., myuniqueregistry.azurecr.io
+  IMAGE_NAME: ${{ vars.IMAGE_NAME }}             # e.g., my-app
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  run_tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: npm install --prefix app --production # install dependencies inside app folder
+
+      - name: Run tests
+        run: npm test --prefix app # run tests inside app folder
+
+  build_image:
+    runs-on: ubuntu-latest
+    needs: run_tests
+    env:
+      FULL_IMAGE: ${{ vars.ACR_LOGIN_SERVER }}/${{ vars.IMAGE_NAME }}:${{ github.sha }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Login to Azure Container Registry
+        run: az acr login --name "${{ env.ACR_NAME }}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build Docker image
+        run: docker build -t "$FULL_IMAGE" .
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ env.FULL_IMAGE }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true       
+          severity: 'CRITICAL,HIGH'     
+
+      - name: Push Docker image to ACR
+        run: docker push "$FULL_IMAGE"
+
+  deploy_app:
+    runs-on: ubuntu-latest
+    needs: build_image
+    steps:
+      - name: Azure Login (OIDC)
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy to Azure Container Instance with Managed Identity
+        run: |
+          az container create \
+            --resource-group DevSecOps-RG \
+            --name my-awesome-app \
+            --location "North Europe" \
+            --os-type Linux \
+            --image "${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}" \
+            --registry-login-server "${{ env.ACR_LOGIN_SERVER }}" \
+            --acr-identity "${{ vars.ACI_MANAGED_IDENTITY_ID }}" \
+            --assign-identity "${{ vars.ACI_MANAGED_IDENTITY_ID }}" \
+            --dns-name-label my-awesome-app \
+            --ip-address Public \
+            --ports 3000 \
+            --cpu 1 \
+            --memory 1.5 \
+            --restart-policy Always

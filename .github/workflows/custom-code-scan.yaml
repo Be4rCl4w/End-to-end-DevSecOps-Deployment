@@ -1,0 +1,187 @@
+name: Custom Scans For DevSecOps
+
+on:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - 'app/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  semgrep-ci:
+    runs-on: ubuntu-latest
+    container:
+      # A Docker image with Semgrep installed. Do not change this.
+      image: semgrep/semgrep
+
+    # Skip any PR created by dependabot to avoid permission issues:
+    if: (github.actor != 'dependabot[bot]')
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Run Semgrep CI
+        env:
+          SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
+        run: semgrep ci
+
+      - name: Run Semgrep
+        if: always()   # still produce semgrep.json even if "semgrep ci" failed
+        run: |
+          semgrep scan \
+            --config "p/javascript" \
+            --config "p/nodejsscan" \
+            --config "p/html" \
+            --config "p/secrets" \
+            --json --output semgrep.json \
+            --error
+
+      - name: Save Semgrep results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scan-semgrep
+          path: semgrep.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  other_scans:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Run Gitleaks (secret scan)
+        id: gitleaks
+        continue-on-error: true   # don't skip later steps; we fail the job at the end
+        uses: gitleaks/gitleaks-action@v3   # verify this tag exists, then pin to a SHA
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: true
+
+      - name: Rename Gitleaks report
+        if: always()
+        run: |
+          # Avoid a clash with other SARIF files. Confirm the filename in the Gitleaks step logs.
+          if [ -f results.sarif ]; then mv results.sarif gitleaks.sarif; fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24' # Specify your required version here
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Retire.js (JSON for DefectDojo)
+        run: |
+          npx retire \
+            --severity medium \
+            --outputformat json \
+            --outputpath retire.json || true
+
+      - name: Generate CycloneDX SBOM
+        run: |
+          npx retire \
+            --outputformat cyclonedxJSON \
+            --outputpath sbom.cdx.json || true
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+
+      - name: nodejsscan scan
+        id: njsscan
+        uses: ajinabraham/njsscan-action@231750a435d85095d33be7d192d52ec650625146 # v9
+        with:
+          args: '. --sarif --output njsscan.sarif || true'
+
+      - name: Upload njsscan report to GitHub Code Scanning
+        # Requires GitHub Advanced Security on private repos; remove if unavailable
+        uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
+        with:
+          sarif_file: njsscan.sarif
+          category: njsscan
+
+      - name: Save scan results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scan-other
+          path: |
+            retire.json
+            sbom.cdx.json
+            njsscan.sarif
+            gitleaks.sarif
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Fail job if Gitleaks found secrets
+        if: steps.gitleaks.outcome == 'failure'
+        run: |
+          echo "Gitleaks reported findings or failed."
+          exit 1
+
+  upload-to-defectdojo:
+    runs-on: ubuntu-latest
+    needs: [semgrep-ci, other_scans]
+    # Skip dependabot and fork PRs (forks have no access to secrets)
+    if: >-
+      always() &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - uses: actions/download-artifact@v4   # pin to a SHA
+        with:
+          pattern: scan-*
+          merge-multiple: true
+          path: results
+
+      - name: List downloaded results
+        run: ls -la results || true
+
+      - name: Upload to DefectDojo
+        env:
+          DD_URL: ${{ secrets.DEFECTDOJO_URL }}
+          DD_TOKEN: ${{ secrets.DEFECTDOJO_TOKEN }}
+          PRODUCT: ${{ github.event.repository.name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          BUILD: ${{ github.run_id }}
+        run: |
+          upload() {
+            local file="$1" scan_type="$2" title="${3:-$2}"
+            if [ ! -s "results/$file" ]; then
+              echo "Skipping $file (missing or empty)"; return 0
+            fi
+            echo "Uploading $file as '$scan_type' ($title)"
+            curl --fail-with-body -sS -X POST "$DD_URL/api/v2/import-scan/" \
+              -H "Authorization: Token $DD_TOKEN" \
+              -F "scan_type=$scan_type" \
+              -F "file=@results/$file" \
+              -F "product_name=$PRODUCT" \
+              -F "engagement_name=GitHub CI" \
+              -F "test_title=$title" \
+              -F "auto_create_context=true" \
+              -F "branch_tag=$BRANCH" \
+              -F "commit_hash=$COMMIT" \
+              -F "build_id=$BUILD" \
+              -F "active=true" \
+              -F "verified=false" \
+              -F "close_old_findings=false" \
+              -F "minimum_severity=Low"
+          }
+
+          upload semgrep.json    "Semgrep JSON Report"
+          upload retire.json     "Retire.js Scan"
+          upload sbom.cdx.json   "CycloneDX Scan"
+          upload njsscan.sarif   "SARIF" "njsscan"
+          upload gitleaks.sarif  "SARIF" "Gitleaks"

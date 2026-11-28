@@ -1,0 +1,263 @@
+name: Daily DAST and Drift Detection & Remediation
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # Runs 04:00 AM WAT
+  workflow_dispatch:
+    inputs:
+      remediate:
+        description: "Request remediation (needs approval) if drift is found"
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  TF_IN_AUTOMATION: "true"
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+   Scan_with_ZAP:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Runs only on the 04:00 AM WAT cron schedule, simultaneously with 'detect'
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: ZAP Scan
+        uses: zaproxy/action-baseline@9129f6127c3d15e515f7775f50e0e131289b9d31 # v0.15.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          target: 'http://my-awesome-app.northeurope.azurecontainer.io:3000/'
+
+
+  detect:
+    name: Detect drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Always run against main, even if someone dispatches from another branch
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    outputs:
+      drift: ${{ steps.plan.outputs.drift }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+
+      - name: Azure login (OIDC, read-only plan identity)
+        uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
+        with:
+          client-id: ${{ secrets.AZURE_PLAN_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Terraform Plan (exit code 2 = drift)
+        id: plan
+        shell: bash
+        env:
+          TF_VAR_vmss_public_key: ${{ vars.VMSS_PUBLIC_KEY }}
+        run: |
+          set +e
+          # -lock=false: detection is read-only and must not block a running deploy
+          terraform plan -input=false -no-color -lock=false \
+            -detailed-exitcode -out=tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+
+          cat plan.txt
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -eq 2 ]; then
+            echo "drift=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Summarise changes
+        id: summary
+        if: steps.plan.outputs.drift == 'true'
+        run: |
+          terraform show -json tfplan > plan.json
+          jq -r '
+            [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $c
+            | "add=\([$c[] | select(.change.actions == ["create"])] | length)",
+              "change=\([$c[] | select(.change.actions == ["update"])] | length)",
+              "replace=\([$c[] | select((.change.actions | length) == 2 and (.change.actions | index("delete")))] | length)",
+              "destroy=\([$c[] | select(.change.actions == ["delete"])] | length)"
+          ' plan.json >> "$GITHUB_OUTPUT"
+          rm -f plan.json   # may contain sensitive values
+
+      - name: Open, update or close drift issue
+        if: steps.plan.outputs.exitcode != '1'
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7
+        env:
+          PLAN_EXIT: ${{ steps.plan.outputs.exitcode }}
+          ADD: ${{ steps.summary.outputs.add }}
+          CHANGE: ${{ steps.summary.outputs.change }}
+          REPLACE: ${{ steps.summary.outputs.replace }}
+          DESTROY: ${{ steps.summary.outputs.destroy }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const marker = '<!-- terraform-drift -->';
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const code = process.env.PLAN_EXIT;
+
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', labels: 'drift', per_page: 100,
+            });
+            const existing = open.find(i => i.body && i.body.includes(marker));
+
+            if (code === '2') {
+              // Avoid dumping raw plan.txt into Issues to prevent leaking resource metadata
+              const body = [
+                marker,
+                '### ⚠️ Terraform drift detected',
+                '',
+                `Last checked: ${new Date().toISOString()} ([View full plan in workflow run](${runUrl}))`,
+                '',
+                '| Add | Change | Replace | Destroy |',
+                '|---|---|---|---|',
+                `| ${process.env.ADD} | ${process.env.CHANGE} | ${process.env.REPLACE} | ${process.env.DESTROY} |`,
+                '',
+                'Live infrastructure no longer matches the Terraform code on `main`. Inspect the **Terraform Plan** step in the run above, then either approve the **Remediate** job to revert the infrastructure or update the code to match the intended change.',
+              ].join('\n');
+
+              if (existing) {
+                await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
+              } else {
+                await github.rest.issues.create({
+                  owner, repo, title: 'Terraform drift detected', body, labels: ['drift'],
+                });
+              }
+            } else if (code === '0' && existing) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number,
+                body: `✅ No drift in the latest check ([run](${runUrl})). Closing.`,
+              });
+              await github.rest.issues.update({
+                owner, repo, issue_number: existing.number, state: 'closed',
+              });
+            }
+
+      - name: Upload plan artifact
+        if: steps.plan.outputs.drift == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: drift-tfplan
+          path: tfplan
+          retention-days: 1   # plan files can contain secrets
+          if-no-files-found: error
+
+      - name: Fail if the plan itself errored
+        if: steps.plan.outputs.exitcode == '1'
+        run: |
+          echo "terraform plan failed (see the plan step output)."
+          exit 1
+
+  remediate:
+    name: Remediate drift (requires approval)
+    runs-on: ubuntu-latest
+    needs: [detect]
+    timeout-minutes: 60
+    if: >-
+      needs.detect.outputs.drift == 'true' &&
+      (github.event_name == 'schedule' || inputs.remediate)
+    # Required reviewers on this environment act as the approval gate
+    environment:
+      name: production
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    concurrency:
+      group: terraform-prod   # same group as the deploy workflow, so applies never overlap
+      cancel-in-progress: false
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.11.4
+          terraform_wrapper: false
+
+      - name: Azure login (OIDC, deploy identity)
+        uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Download drift plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: drift-tfplan
+          path: .
+
+      # Terraform refuses a saved plan if state changed since it was made,
+      # so a stale approval fails safely instead of applying outdated changes.
+      - name: Terraform Apply
+        run: terraform apply -input=false tfplan
+
+      - name: Verify no drift remains
+        shell: bash
+        env:
+          TF_VAR_vmss_public_key: ${{ vars.VMSS_PUBLIC_KEY }}
+        run: |
+          set +e
+          terraform plan -input=false -no-color -detailed-exitcode
+          code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "::error::Drift still present after remediation (exit code $code)."
+            exit 1
+          fi
+
+      - name: Close drift issue
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const marker = '<!-- terraform-drift -->';
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              owner, repo, state: 'open', labels: 'drift', per_page: 100,
+            });
+            const existing = open.find(i => i.body && i.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number,
+                body: `✅ Drift remediated and verified ([run](${runUrl})).`,
+              });
+              await github.rest.issues.update({
+                owner, repo, issue_number: existing.number, state: 'closed',
+              });
+            }
+
+
