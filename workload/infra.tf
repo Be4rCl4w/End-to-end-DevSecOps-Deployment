@@ -79,14 +79,14 @@ resource "azurerm_user_assigned_identity" "ACI" {
 }
 
 resource "azurerm_role_assignment" "ACI-id" {
-  scope                = azurerm_resource_group.rg
+  scope                = azurerm_resource_group.rg.id
   role_definition_name = "AcrPull"
   principal_id         = azurerm_user_assigned_identity.ACI.principal_id
   principal_type       = "ServicePrincipal"
 }
 
 resource "azurerm_storage_account" "tfstate" {
-  name                = "demo-unique123425"
+  name                = "demounique123425"
   resource_group_name = azurerm_resource_group.rg.name
   location            = azurerm_resource_group.rg.location
 
@@ -133,7 +133,7 @@ resource "azurerm_linux_web_app" "webapp" {
     vnet_route_all_enabled            = true
 
     application_stack {
-      node_version = "24"
+      node_version = "24-lts"
     }
     
   }
