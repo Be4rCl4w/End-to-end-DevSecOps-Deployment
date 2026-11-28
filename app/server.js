@@ -47,7 +47,7 @@ app.get('/api/quotes/category/:category', (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'healthy', service: 'ABCloudOps Quote Generator' });
+  res.json({ status: 'healthy', service: 'Be4rCl4w Quote Generator' });
 });
 
 // Serve index.html for root
@@ -56,5 +56,5 @@ app.get('/', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`🚀 ABCloudOps Quote Generator running on port ${PORT}`);
+  console.log(`🚀 Be4rCl4w Quote Generator running on port ${PORT}`);
 });

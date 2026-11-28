@@ -37,7 +37,7 @@ jobs:
 
       - name: Run Checkov
         id: checkov
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
         uses: bridgecrewio/checkov-action@b782b35c8411ff565b881fba67ceebdb426d7dc4 # v12
         with:
           directory: .
@@ -51,7 +51,7 @@ jobs:
         # Fork PRs get a read-only token, so skip them
         if: >-
           always() &&
-          (github.event_name != 'pull_request' ||
+          (github.event_name != 'push' ||
            github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
         with:

@@ -1,4 +1,4 @@
-// ABCloudOps Quote Generator - Main JavaScript
+// Be4rCl4w Quote Generator - Main JavaScript
 
 let currentQuote = null;
 let quotesRead = parseInt(localStorage.getItem('quotesRead')) || 0;
@@ -56,7 +56,7 @@ async function getNewQuote() {
     } catch (error) {
         console.error('Error fetching quote:', error);
         quoteText.textContent = 'Failed to load quote. Please try again.';
-        quoteAuthor.textContent = '— ABCloudOps';
+        quoteAuthor.textContent = '— Be4rCl4w';
     } finally {
         loadingOverlay.classList.remove('active');
         quoteCard.classList.remove('loading');
@@ -94,12 +94,12 @@ function shareQuote() {
         return;
     }
     
-    const text = `"${currentQuote.content}" — ${currentQuote.author}\n\n💡 Get inspired at ABCloudOps Quote Generator`;
+    const text = `"${currentQuote.content}" — ${currentQuote.author}\n\n💡 Get inspired at Be4rCl4w Quote Generator`;
     const url = window.location.href;
     
     if (navigator.share) {
         navigator.share({
-            title: 'ABCloudOps Quote',
+            title: 'Be4rCl4w Quote',
             text: text,
             url: url
         }).catch(() => {
