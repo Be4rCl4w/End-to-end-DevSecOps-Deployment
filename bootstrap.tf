@@ -77,12 +77,12 @@ locals {
 # ---------------------------------------------------------------------------
 resource "azuread_application" "plan" {
   display_name = "gh-${var.github_repo}-terraform-plan"
-  owners       = [data.azuread_client_config.current.object_id]
+  owners       = [data.azurerm_client_config.current.object_id]
 }
 
 resource "azuread_service_principal" "plan" {
   client_id = azuread_application.plan.client_id
-  owners    = [data.azuread_client_config.current.object_id]
+  owners    = [data.azurerm_client_config.current.object_id]
 }
 
 resource "azuread_application_federated_identity_credential" "plan_pr" {
@@ -102,7 +102,7 @@ resource "azuread_application_federated_identity_credential" "plan_main" {
 }
 
 resource "azurerm_role_assignment" "plan_reader" {
-  scope                            = data.azurerm_subscription.primary
+  scope                            = data.azurerm_subscription.primary.id
   role_definition_name             = "Reader"
   principal_id                     = azuread_service_principal.plan.object_id
   principal_type                   = "ServicePrincipal"
@@ -111,7 +111,7 @@ resource "azurerm_role_assignment" "plan_reader" {
 
 # terraform plan takes a state lock, which writes to the blob
 resource "azurerm_role_assignment" "plan_state" {
-  scope                            = azurerm_storage_account.tfstate
+  scope                            = azurerm_storage_account.tfstate.id
   role_definition_name             = "Storage Blob Data Contributor"
   principal_id                     = azuread_service_principal.plan.object_id
   principal_type                   = "ServicePrincipal"
@@ -123,12 +123,12 @@ resource "azurerm_role_assignment" "plan_state" {
 # ---------------------------------------------------------------------------
 resource "azuread_application" "deploy" {
   display_name = "gh-${var.github_repo}-terraform-deploy"
-  owners       = [data.azuread_client_config.current.object_id]
+  owners       = [data.azurerm_client_config.current.object_id]
 }
 
 resource "azuread_service_principal" "deploy" {
   client_id = azuread_application.deploy.client_id
-  owners    = [data.azuread_client_config.current.object_id]
+  owners    = [data.azurerm_client_config.current.object_id]
 }
 
 resource "azuread_application_federated_identity_credential" "deploy_env" {
@@ -140,7 +140,7 @@ resource "azuread_application_federated_identity_credential" "deploy_env" {
 }
 
 resource "azurerm_role_assignment" "deploy_contributor" {
-  scope                            = data.azurerm_subscription.primary
+  scope                            = data.azurerm_subscription.primary.id
   role_definition_name             = "Contributor"
   principal_id                     = azuread_service_principal.deploy.object_id
   principal_type                   = "ServicePrincipal"
@@ -148,7 +148,7 @@ resource "azurerm_role_assignment" "deploy_contributor" {
 }
 
 resource "azurerm_role_assignment" "deploy_state" {
-  scope                            = azurerm_storage_account.tfstate
+  scope                            = azurerm_storage_account.tfstate.id
   role_definition_name             = "Storage Blob Data Contributor"
   principal_id                     = azuread_service_principal.deploy.object_id
   principal_type                   = "ServicePrincipal"

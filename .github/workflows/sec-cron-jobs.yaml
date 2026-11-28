@@ -75,8 +75,6 @@ jobs:
       - name: Terraform Plan (exit code 2 = drift)
         id: plan
         shell: bash
-        env:
-          TF_VAR_vmss_public_key: ${{ vars.VMSS_PUBLIC_KEY }}
         run: |
           set +e
           # -lock=false: detection is read-only and must not block a running deploy
@@ -228,8 +226,6 @@ jobs:
 
       - name: Verify no drift remains
         shell: bash
-        env:
-          TF_VAR_vmss_public_key: ${{ vars.VMSS_PUBLIC_KEY }}
         run: |
           set +e
           terraform plan -input=false -no-color -detailed-exitcode
