@@ -16,6 +16,10 @@ env:
   TF_IN_AUTOMATION: "true"
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+defaults:
+  run:
+    working-directory: workload
+
 jobs:
   Scan_with_ZAP:
     runs-on: ubuntu-latest
@@ -32,7 +36,7 @@ jobs:
           persist-credentials: false
 
       - name: ZAP Scan
-        uses: zaproxy/action-baseline@9129f6127c3d15e515f7775f50e0e131289b9d31 # v0.15.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           target: 'http://my-awesome-app.northeurope.azurecontainer.io:3000/'
