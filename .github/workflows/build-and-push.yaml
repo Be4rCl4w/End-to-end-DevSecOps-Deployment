@@ -91,6 +91,9 @@ jobs:
     needs: build_image
     environment: 
       name: production
+    defaults:
+      run:
+        working-directory: .
     steps:
       - name: Azure Login (OIDC)
         uses: azure/login@v3
