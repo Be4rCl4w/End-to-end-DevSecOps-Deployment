@@ -38,7 +38,7 @@ jobs:
         run: semgrep ci
 
       - name: Run Semgrep
-        if: always()   # still produce semgrep.json even if "semgrep ci" failed
+        if: always()   # still produce semgrep.json even if "semgrep ci" failed add --error
         continue-on-error: true
         run: |
           semgrep scan \
@@ -48,7 +48,9 @@ jobs:
             --json --output semgrep.json \
             --severity WARNING \
             --severity ERROR \
-            --error
+            --error  # fail the job if there are errors, remove to skip failing 
+
+            
 
       - name: Collect results
         if: always()
