@@ -23,6 +23,10 @@ env:
   IMAGE_NAME: ${{ vars.IMAGE_NAME }}             # e.g., my-app
   IMAGE_TAG: ${{ github.sha }}
 
+defaults:
+  run:
+    working-directory: app
+
 jobs:
   run_tests:
     runs-on: ubuntu-latest
