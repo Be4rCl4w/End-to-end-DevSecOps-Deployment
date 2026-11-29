@@ -47,12 +47,24 @@ jobs:
             --severity ERROR \
             --error
 
+      - name: Collect results
+        if: always()
+        working-directory: .   # repo root
+        shell: bash
+        run: |
+          mkdir -p scan-results
+          if [ -f app/semgrep.json ]; then
+            cp app/semgrep.json scan-results/semgrep.json
+          else
+            echo "::warning::app/semgrep.json not found"
+          fi
+
       - name: Save Semgrep results
         if: always()
         uses: actions/upload-artifact@v4 # v4.6.2
         with:
           name: scan-semgrep
-          path: semgrep.json
+          path: scan-results/
           retention-days: 30
           if-no-files-found: warn
 
@@ -82,6 +94,7 @@ jobs:
         with:
           node-version: '24' # Specify your required version here
           cache: 'npm'
+          cache-dependency-path: app/package-lock.json 
 
       - name: Install dependencies
         run: npm ci
@@ -105,27 +118,45 @@ jobs:
 
       - name: nodejsscan scan
         id: njsscan
+        continue-on-error: true
         uses: ajinabraham/njsscan-action@231750a435d85095d33be7d192d52ec650625146 # v9
         with:
-          args: '. --sarif --output njsscan.sarif || true'
+          args: 'app --sarif --output njsscan.sarif || true'
 
       - name: Upload njsscan report to GitHub Code Scanning
+        if: always() && hashFiles('njsscan.sarif') != ''  
         # Requires GitHub Advanced Security on private repos; remove if unavailable
         uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
         with:
           sarif_file: njsscan.sarif
           category: njsscan
 
+      - name: Collect results
+        if: always()
+        working-directory: .   # repo root
+        shell: bash
+        run: |
+          mkdir -p scan-results
+          copy() {
+            if [ -f "$1" ]; then
+              cp "$1" "scan-results/$2"
+              echo "Collected $1 -> $2"
+            else
+              echo "::warning::$1 not found, so $2 will be skipped"
+            fi
+          }
+          copy app/retire.json    retire.json
+          copy app/sbom.cdx.json  sbom.cdx.json
+          copy njsscan.sarif      njsscan.sarif
+          copy results.sarif      gitleaks.sarif  
+          ls -la scan-results
+
       - name: Save scan results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scan-other
-          path: |
-            retire.json
-            sbom.cdx.json
-            njsscan.sarif
-            gitleaks.sarif
+          path: scan-results/
           retention-days: 30
           if-no-files-found: warn
 
@@ -144,18 +175,32 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
+
+    defaults:
+      run:
+        working-directory: .
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2.
 
       - uses: actions/download-artifact@v4   # pin to a SHA
         with:
-          pattern: scan-*
-          merge-multiple: true
+          pattern: scan-*          
+          merge-multiple: true     
           path: results
 
       - name: List downloaded results
         run: ls -la results || true
+
+      - name: Fail if nothing was downloaded
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(results/*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No scan results were downloaded. Check that the scan jobs produced artifacts."
+            exit 1
+          fi
 
       - name: Upload to DefectDojo
         env:

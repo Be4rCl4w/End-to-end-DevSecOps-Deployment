@@ -37,9 +37,11 @@ locals {
   subnets = {
     "subnet1" = {
       address_prefix = "10.0.0.0/24"
+      delegate = true
     }
     "subnet2" = {
       address_prefix = "10.0.1.0/24"
+      delegate = false
     }
   }
 }
@@ -50,6 +52,20 @@ resource "azurerm_subnet" "vnet_subnets" {
   resource_group_name  = azurerm_resource_group.rg.name
   virtual_network_name = azurerm_virtual_network.vnet.name
   address_prefixes     = [each.value.address_prefix]
+
+  # Conditionally add delegation block using dynamic
+  dynamic "delegation" {
+    for_each = each.value.delegate ? [1] : []
+
+    content {
+      name = "app-service-delegation"
+
+      service_delegation {
+        name    = "Microsoft.Web/serverFarms"
+        actions = ["Microsoft.Network/virtualNetworks/subnets/action"]
+      }
+    }
+  }
 }
 
 resource "azurerm_container_registry" "acr" {
@@ -63,7 +79,7 @@ resource "azurerm_container_registry" "acr" {
 }
 
 resource "azurerm_key_vault" "kv" {
-  name                      = "Deemo-kv213"
+  name                      = "Deeamo-kv213"
   location                  = azurerm_resource_group.rg.location
   resource_group_name       = azurerm_resource_group.rg.name
   tenant_id                 = data.azurerm_client_config.current.tenant_id
