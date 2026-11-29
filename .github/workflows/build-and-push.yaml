@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  ACR_NAME: ${{ vars.ACR_NAME }}                 # e.g., myuniqueregistry (without .azurecr.io)
-  ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }} # e.g., myuniqueregistry.azurecr.io
+  ACR_NAME: ${{ secrets.ACR_NAME }}                 # e.g., myuniqueregistry (without .azurecr.io)
+  ACR_LOGIN_SERVER: ${{ secrets.ACR_LOGIN_SERVER }} # e.g., myuniqueregistry.azurecr.io
   IMAGE_NAME: ${{ vars.IMAGE_NAME }}             # e.g., my-app
   IMAGE_TAG: ${{ github.sha }}
 
@@ -47,7 +47,7 @@ jobs:
     environment: 
       name: production
     env:
-      FULL_IMAGE: ${{ vars.ACR_LOGIN_SERVER }}/${{ vars.IMAGE_NAME }}:${{ github.sha }}
+      FULL_IMAGE: ${{ secrets.ACR_LOGIN_SERVER }}/${{ vars.IMAGE_NAME }}:${{ github.sha }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
