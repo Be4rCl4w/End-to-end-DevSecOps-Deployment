@@ -8,7 +8,7 @@ on:
       remediate:
         description: "Request remediation (needs approval) if drift is found"
         type: boolean
-        default: false
+        default: true
 
 permissions: {}
 

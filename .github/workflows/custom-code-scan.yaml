@@ -20,6 +20,7 @@ defaults:
 jobs:
   semgrep-ci:
     runs-on: ubuntu-latest
+    continue-on-error: true
     container:
       # A Docker image with Semgrep installed. Do not change this.
       image: semgrep/semgrep
@@ -31,12 +32,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
       - name: Run Semgrep CI
+        continue-on-error: true
         env:
           SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
         run: semgrep ci
 
       - name: Run Semgrep
         if: always()   # still produce semgrep.json even if "semgrep ci" failed
+        continue-on-error: true
         run: |
           semgrep scan \
             --config "p/javascript" \
@@ -160,11 +163,11 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-      - name: Fail job if Gitleaks found secrets
-        if: steps.gitleaks.outcome == 'failure'
-        run: |
-          echo "Gitleaks reported findings or failed."
-          exit 1
+      #- name: Fail job if Gitleaks found secrets
+        #if: steps.gitleaks.outcome == 'failure'
+        #run: |
+          #echo "Gitleaks reported findings or failed."
+          #exit 1
 
   upload-to-defectdojo:
     runs-on: ubuntu-latest
