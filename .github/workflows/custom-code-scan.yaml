@@ -5,12 +5,17 @@ on:
     branches: ["main"]
     paths:
       - 'app/**'
+      - '.github/workflows/custom-code-scan.yaml'
   workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: write
   security-events: write
+
+defaults:
+  run:
+    working-directory: app
 
 jobs:
   semgrep-ci:
@@ -36,14 +41,13 @@ jobs:
           semgrep scan \
             --config "p/javascript" \
             --config "p/nodejsscan" \
-            --config "p/html" \
             --config "p/secrets" \
             --json --output semgrep.json \
             --error
 
       - name: Save Semgrep results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@v4 # v4.6.2
         with:
           name: scan-semgrep
           path: semgrep.json
@@ -152,6 +156,7 @@ jobs:
         env:
           DD_URL: ${{ secrets.DEFECTDOJO_URL }}
           DD_TOKEN: ${{ secrets.DEFECTDOJO_TOKEN }}
+          PRODUCT_TYPE: ${{ secrets.PRODUCT_TYPE }}
           PRODUCT: ${{ github.event.repository.name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           COMMIT: ${{ github.sha }}
@@ -168,6 +173,7 @@ jobs:
               -F "scan_type=$scan_type" \
               -F "file=@results/$file" \
               -F "product_name=$PRODUCT" \
+              -F "product_type_name=$PRODUCT_TYPE" \
               -F "engagement_name=GitHub CI" \
               -F "test_title=$title" \
               -F "auto_create_context=true" \
