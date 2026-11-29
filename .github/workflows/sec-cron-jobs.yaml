@@ -17,7 +17,7 @@ env:
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
-   Scan_with_ZAP:
+  Scan_with_ZAP:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Runs only on the 04:00 AM WAT cron schedule, simultaneously with 'detect'
@@ -37,7 +37,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           target: 'http://my-awesome-app.northeurope.azurecontainer.io:3000/'
 
-
+          
   detect:
     name: Detect drift
     runs-on: ubuntu-latest
@@ -107,7 +107,7 @@ jobs:
 
       - name: Open, update or close drift issue
         if: steps.plan.outputs.exitcode != '1'
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.
         env:
           PLAN_EXIT: ${{ steps.plan.outputs.exitcode }}
           ADD: ${{ steps.summary.outputs.add }}
