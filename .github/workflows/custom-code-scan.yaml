@@ -54,12 +54,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2.
 
       - name: Run Gitleaks (secret scan)
         id: gitleaks
         continue-on-error: true   # don't skip later steps; we fail the job at the end
-        uses: gitleaks/gitleaks-action@v3   # verify this tag exists, then pin to a SHA
+        uses: gitleaks/gitleaks-action@v3  
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
