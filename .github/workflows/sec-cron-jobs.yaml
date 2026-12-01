@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       remediate:
-        description: "Request remediation (needs approval) if drift is found"
+        description: "Remediate if drift is found (auto, or after approval if the plan deletes anything)"
         type: boolean
         default: true
 
@@ -41,7 +41,6 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           target: 'http://my-awesome-app.northeurope.azurecontainer.io:3000/'
 
-          
   detect:
     name: Detect drift
     runs-on: ubuntu-latest
@@ -54,6 +53,7 @@ jobs:
       issues: write
     outputs:
       drift: ${{ steps.plan.outputs.drift }}
+      has_delete: ${{ steps.summary.outputs.has_delete }}
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -100,30 +100,81 @@ jobs:
         if: steps.plan.outputs.drift == 'true'
         run: |
           terraform show -json tfplan > plan.json
+
+          # Counts, plus has_delete = true when any resource is deleted or replaced
           jq -r '
             [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $c
             | "add=\([$c[] | select(.change.actions == ["create"])] | length)",
               "change=\([$c[] | select(.change.actions == ["update"])] | length)",
               "replace=\([$c[] | select((.change.actions | length) == 2 and (.change.actions | index("delete")))] | length)",
-              "destroy=\([$c[] | select(.change.actions == ["delete"])] | length)"
+              "destroy=\([$c[] | select(.change.actions == ["delete"])] | length)",
+              "has_delete=\(([$c[] | select(.change.actions | index("delete"))] | length) > 0)"
           ' plan.json >> "$GITHUB_OUTPUT"
+
+          # Resources that would be deleted or replaced (used by the Slack message)
+          jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "• `\(.address)` (\(.change.actions | join(" + ")))"' plan.json > delete-list.txt
+
+          # Same list in the run summary (not in the public issue)
+          {
+            echo "### Resources the plan would delete or replace"
+            jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)` (\(.change.actions | join(" + ")))"' plan.json
+          } >> "$GITHUB_STEP_SUMMARY"
+
           rm -f plan.json   # may contain sensitive values
+
+      - name: Notify Slack (delete waiting for approval)
+        if: >-
+          steps.plan.outputs.drift == 'true' &&
+          steps.summary.outputs.has_delete == 'true' &&
+          (github.event_name == 'schedule' || inputs.remediate)
+        continue-on-error: true   # a Slack outage must never block drift detection
+        shell: bash
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::warning::SLACK_WEBHOOK_URL is not set, skipping Slack notification."
+            exit 0
+          fi
+
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          TOTAL=$(wc -l < delete-list.txt | tr -d ' ')
+          LIST=$(head -n 10 delete-list.txt)
+          [ "$TOTAL" -gt 10 ] && LIST="$LIST"$'\n'"• ...and $((TOTAL - 10)) more"
+
+          TEXT=":warning: *Terraform drift: approval needed*"$'\n'
+          TEXT+="Repository: \`$GITHUB_REPOSITORY\`"$'\n'
+          TEXT+="The remediation plan would delete or replace *$TOTAL* resource(s). It will not apply until a reviewer approves it."$'\n\n'
+          TEXT+="$LIST"$'\n\n'
+          TEXT+="<$RUN_URL|Review the plan and approve the Remediate job>"
+
+          # jq builds the JSON, so quotes and newlines in the text are escaped correctly
+          PAYLOAD=$(jq -n --arg text "$TEXT" '{text: $text}')
+
+          curl --fail-with-body -sS -X POST \
+            -H 'Content-type: application/json' \
+            --data "$PAYLOAD" \
+            "$SLACK_WEBHOOK_URL"
+
+          rm -f delete-list.txt
 
       - name: Open, update or close drift issue
         if: steps.plan.outputs.exitcode != '1'
-        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7
         env:
           PLAN_EXIT: ${{ steps.plan.outputs.exitcode }}
           ADD: ${{ steps.summary.outputs.add }}
           CHANGE: ${{ steps.summary.outputs.change }}
           REPLACE: ${{ steps.summary.outputs.replace }}
           DESTROY: ${{ steps.summary.outputs.destroy }}
+          HAS_DELETE: ${{ steps.summary.outputs.has_delete }}
         with:
           script: |
             const { owner, repo } = context.repo;
             const marker = '<!-- terraform-drift -->';
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const code = process.env.PLAN_EXIT;
+            const needsApproval = process.env.HAS_DELETE === 'true';
 
             const open = await github.paginate(github.rest.issues.listForRepo, {
               owner, repo, state: 'open', labels: 'drift', per_page: 100,
@@ -131,6 +182,10 @@ jobs:
             const existing = open.find(i => i.body && i.body.includes(marker));
 
             if (code === '2') {
+              const action = needsApproval
+                ? 'This plan **deletes or replaces resources**, so remediation is waiting for approval. Review the run summary, then approve the **Remediate** job or update the code to match the change.'
+                : 'This plan contains no deletions, so remediation runs automatically. This issue closes when the follow-up check confirms no drift.';
+
               // Avoid dumping raw plan.txt into Issues to prevent leaking resource metadata
               const body = [
                 marker,
@@ -142,7 +197,7 @@ jobs:
                 '|---|---|---|---|',
                 `| ${process.env.ADD} | ${process.env.CHANGE} | ${process.env.REPLACE} | ${process.env.DESTROY} |`,
                 '',
-                'Live infrastructure no longer matches the Terraform code on `main`. Inspect the **Terraform Plan** step in the run above, then either approve the **Remediate** job to revert the infrastructure or update the code to match the intended change.',
+                action,
               ].join('\n');
 
               if (existing) {
@@ -168,7 +223,7 @@ jobs:
         with:
           name: drift-tfplan
           path: workload/tfplan
-          retention-days: 1   # plan files can contain secrets
+          retention-days: 3   # must outlive a pending approval; plan files can contain secrets
           if-no-files-found: error
 
       - name: Fail if the plan itself errored
@@ -178,16 +233,17 @@ jobs:
           exit 1
 
   remediate:
-    name: Remediate drift (requires approval)
+    name: Remediate drift (auto, or approval if it deletes)
     runs-on: ubuntu-latest
     needs: [detect]
     timeout-minutes: 60
     if: >-
       needs.detect.outputs.drift == 'true' &&
       (github.event_name == 'schedule' || inputs.remediate)
-    # Required reviewers on this environment act as the approval gate
+    # Plans with deletions use "production" (required reviewers = manual approval).
+    # Everything else uses "production-auto" (no reviewers = runs immediately).
     environment:
-      name: production
+      name: ${{ needs.detect.outputs.has_delete == 'true' && 'production' || 'production-auto' }}
     permissions:
       contents: read
       id-token: write
@@ -196,6 +252,16 @@ jobs:
       group: terraform-prod   # same group as the deploy workflow, so applies never overlap
       cancel-in-progress: false
     steps:
+      - name: Show remediation mode
+        env:
+          HAS_DELETE: ${{ needs.detect.outputs.has_delete }}
+        run: |
+          if [ "$HAS_DELETE" = "true" ]; then
+            echo "Plan includes deletions: this job was gated by approval."
+          else
+            echo "Plan has no deletions: auto-remediating."
+          fi
+
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -259,5 +325,3 @@ jobs:
                 owner, repo, issue_number: existing.number, state: 'closed',
               });
             }
-
-
