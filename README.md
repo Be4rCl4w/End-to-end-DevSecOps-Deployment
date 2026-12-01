@@ -1,11 +1,27 @@
 # End-to-End DevSecOps Pipeline on Azure
 
-[![Code Scans](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/custom-code-scan.yaml/badge.svg)](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/custom-code-scan.yaml)
-[![Infra Pipeline](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/infra-scan.yaml/badge.svg)](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/infra-scan.yaml)
-[![App Pipeline](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/build-and-push.yaml/badge.svg)](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/build-and-push.yaml)
-[![Daily Security Jobs](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/sec-cron-jobs.yaml/badge.svg)](https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment/actions/workflows/sec-cron-jobs.yaml)
-
 **An automated, zero-trust DevSecOps reference architecture for deploying a Node.js workload and Azure infrastructure using GitHub Actions, OpenID Connect (OIDC) federation, shift-left security scanning, centralized vulnerability management (DefectDojo and Semgrep), and risk-tiered drift detection and remediation.**
+
+![Terraform](https://img.shields.io/badge/IaC-Terraform-7B42BC?logo=terraform&logoColor=white)
+![Azure](https://img.shields.io/badge/Cloud-Microsoft%20Azure-0078D4?logo=microsoftazure&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
+![Docker](https://img.shields.io/badge/Containers-Docker-2496ED?logo=docker&logoColor=white)
+![Node.js](https://img.shields.io/badge/App-Node.js-339933?logo=nodedotjs&logoColor=white)
+![Auth](https://img.shields.io/badge/Auth-OIDC%20(no%20secrets)-success)
+![SAST](https://img.shields.io/badge/SAST-Semgrep%20%7C%20njsscan-1B2A3D)
+![SCA](https://img.shields.io/badge/SCA-Retire.js%20%7C%20CycloneDX%20SBOM-F7DF1E?logoColor=black)
+![Secrets](https://img.shields.io/badge/Secrets-Gitleaks-2C3E50)
+![IaC Scan](https://img.shields.io/badge/IaC%20Scan-Checkov-5C2D91)
+![Container Scan](https://img.shields.io/badge/Container%20Scan-Trivy-1904DA?logo=trivy&logoColor=white)
+![DAST](https://img.shields.io/badge/DAST-OWASP%20ZAP-00549E?logo=zap&logoColor=white)
+![Hooks](https://img.shields.io/badge/Hooks-pre--commit-FAB040?logo=precommit&logoColor=black)
+![Alerts](https://img.shields.io/badge/Alerts-Slack-4A154B)
+
+---
+
+## Architecture
+
+![Architecture](docs/architecture.svg)
 
 
 ## Project Overview
@@ -48,29 +64,6 @@ The project treats the pipeline as a layered set of controls, each catching what
                  DefectDojo · Semgrep platform · GitHub Security tab
 ```
 
-### Architecture
-
-```mermaid
-flowchart LR
-    Dev["Developer"] -->|commit| PC["pre-commit: Gitleaks"]
-    PC -->|push or PR| GH["GitHub Actions"]
-
-    GH --> CS["Code scan pipeline: Semgrep, njsscan, Retire.js, Gitleaks"]
-    GH --> IP["Infra pipeline: Checkov, plan, gated apply"]
-    GH --> AP["App pipeline: test, build, Trivy gate, push, deploy"]
-
-    CS --> DD[("DefectDojo")]
-    CS --> SG["Semgrep platform (optional)"]
-    CS --> SEC["GitHub Security tab"]
-    IP --> SEC
-
-    IP -->|"OIDC"| AZ["Azure"]
-    AP -->|"OIDC"| AZ
-    CRON["Daily jobs: ZAP + drift detection"] -->|"OIDC, read-only"| AZ
-    CRON -->|"delete in plan"| SL["Slack alert"]
-    CRON -->|"no deletes"| REM["Auto-remediate"]
-    REM -->|"OIDC, deploy identity"| AZ
-```
 
 ### Drift remediation decision flow
 
