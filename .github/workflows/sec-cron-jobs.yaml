@@ -197,7 +197,7 @@ jobs:
                 '|---|---|---|---|',
                 `| ${process.env.ADD} | ${process.env.CHANGE} | ${process.env.REPLACE} | ${process.env.DESTROY} |`,
                 '',
-                action,
+                'Live infrastructure no longer matches the Terraform code on `main`. Inspect the **Terraform Plan** step in the run above, then either approve the **Remediate** job to revert the infrastructure or update the code to match the intended change.',
               ].join('\n');
 
               if (existing) {
