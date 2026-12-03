@@ -26,7 +26,7 @@ resource "azurerm_resource_group" rg {
   location = "North Europe"
 }
 
-resource "azurerm_resource_group" rg {
+resource "azurerm_resource_group" rag {
   name = "Drift-RG"
   location = "North Europe"
 }
