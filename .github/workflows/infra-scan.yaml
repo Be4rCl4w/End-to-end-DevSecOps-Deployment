@@ -235,7 +235,7 @@ jobs:
           echo "Make any manual configuration changes in the Azure Portal now."
           for remaining in $(seq 600 -60 60); do
             echo "Waiting... ${remaining}s remaining"
-            sleep 30
+            sleep 60
           done
           echo "10-minute wait finished. Proceeding to drift detection."
 
