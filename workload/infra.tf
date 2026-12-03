@@ -88,7 +88,7 @@ resource "azurerm_linux_web_app" "webapp" {
   service_plan_id     = azurerm_service_plan.demo_plan.id
 
   site_config {
-    always_on                         = true
+    always_on                         = false
     minimum_tls_version               = "1.2"
     ftps_state                        = "Disabled"
     http2_enabled                     = true
