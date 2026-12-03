@@ -231,13 +231,13 @@ jobs:
       - name: Wait for Manual Azure Portal Changes
         shell: bash
         run: |
-          echo "Terraform apply complete. Pausing for 300 seconds (5 minutes)..."
+          echo "Terraform apply complete. Pausing for 600 seconds (10 minutes)..."
           echo "Make any manual configuration changes in the Azure Portal now."
-          for remaining in $(seq 300 -30 30); do
+          for remaining in $(seq 600 -60 60); do
             echo "Waiting... ${remaining}s remaining"
             sleep 30
           done
-          echo "5-minute wait finished. Proceeding to drift detection."
+          echo "10-minute wait finished. Proceeding to drift detection."
 
       - name: Terraform Plan (exit code 2 = drift)
         id: plan
