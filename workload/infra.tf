@@ -26,7 +26,10 @@ resource "azurerm_resource_group" rg {
   location = "North Europe"
 }
 
-
+resource "azurerm_resource_group" rg {
+  name = "Drift-RG"
+  location = "North Europe"
+}
 
 #resource "azurerm_container_registry" "acr" {
   #name                          = "myghrunneracr123"
