@@ -22,7 +22,7 @@ concurrency:
 
 env:
   TF_IN_AUTOMATION: "true"
-  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}  
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
 defaults:
   run:
@@ -87,7 +87,7 @@ jobs:
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.11.4
-          terraform_wrapper: false  
+          terraform_wrapper: false
 
       - name: Azure login (OIDC, read-only plan identity)
         uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
@@ -179,7 +179,7 @@ jobs:
         with:
           name: tfplan
           path: workload/tfplan
-          retention-days: 1 
+          retention-days: 1
           if-no-files-found: error
 
   deploy:
@@ -191,7 +191,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     #environment:
-      #name: production  
+      #name: production
     permissions:
       contents: read
       id-token: write
@@ -240,56 +240,33 @@ jobs:
           echo "10-minute wait finished. Proceeding to drift detection."
 
       - name: Terraform Plan (exit code 2 = drift)
-        id: plan
+        id: drift
         shell: bash
         run: |
           set +e
           # -lock=false: detection is read-only and must not block a running deploy
-          terraform plan -input=false -no-color -lock=false \
-            -detailed-exitcode -out=tfplan > plan.txt 2>&1
+          # No -out: this plan is only used to detect drift, never applied
+          terraform plan -input=false -no-color -lock=false -detailed-exitcode
           code=$?
           set -e
 
-          cat plan.txt
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+
+          # Exit code 1 = the plan itself failed. Fail loudly instead of reporting "no drift".
+          if [ "$code" -eq 1 ]; then
+            echo "::error::terraform plan failed, drift check could not complete"
+            exit 1
+          fi
+
           if [ "$code" -eq 2 ]; then
             echo "drift=true" >> "$GITHUB_OUTPUT"
           else
             echo "drift=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Summarise changes
-        id: summary
-        if: steps.plan.outputs.drift == 'true'
-        run: |
-          terraform show -json tfplan > plan.json
-
-          # Counts, plus has_delete = true when any resource is deleted or replaced
-          jq -r '
-            [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] as $c
-            | "add=\([$c[] | select(.change.actions == ["create"])] | length)",
-              "change=\([$c[] | select(.change.actions == ["update"])] | length)",
-              "replace=\([$c[] | select((.change.actions | length) == 2 and (.change.actions | index("delete")))] | length)",
-              "destroy=\([$c[] | select(.change.actions == ["delete"])] | length)",
-              "has_delete=\(([$c[] | select(.change.actions | index("delete"))] | length) > 0)"
-          ' plan.json >> "$GITHUB_OUTPUT"
-
-          # Resources that would be deleted or replaced (used by the Slack message)
-          jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "• `\(.address)` (\(.change.actions | join(" + ")))"' plan.json > delete-list.txt
-
-          # Same list in the run summary (not in the public issue)
-          {
-            echo "### Resources the plan would delete or replace"
-            jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)` (\(.change.actions | join(" + ")))"' plan.json
-          } >> "$GITHUB_STEP_SUMMARY"
-
-          rm -f plan.json   # may contain sensitive values
-
-      - name: Notify Slack (delete waiting for approval)
-        if: >-
-          steps.plan.outputs.drift == 'true' &&
-          steps.summary.outputs.has_delete == 'true'
-        continue-on-error: true   # a Slack outage must never block drift detection
+      - name: Notify Slack (drift detected)
+        if: steps.drift.outputs.drift == 'true'
+        continue-on-error: true   # a Slack outage must never fail the deploy
         shell: bash
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
@@ -300,15 +277,11 @@ jobs:
           fi
 
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          TOTAL=$(wc -l < delete-list.txt | tr -d ' ')
-          LIST=$(head -n 10 delete-list.txt)
-          [ "$TOTAL" -gt 10 ] && LIST="$LIST"$'\n'"• ...and $((TOTAL - 10)) more"
 
-          TEXT=":warning: *Terraform drift: approval needed*"$'\n'
+          TEXT=":warning: *Terraform drift detected*"$'\n'
           TEXT+="Repository: \`$GITHUB_REPOSITORY\`"$'\n'
-          TEXT+="The remediation plan would delete or replace *$TOTAL* resource(s). It will not apply until a reviewer approves it."$'\n\n'
-          TEXT+="$LIST"$'\n\n'
-          TEXT+="<$RUN_URL|Review the plan and approve the Remediate job>"
+          TEXT+="Infrastructure no longer matches the Terraform config after the deploy."$'\n'
+          TEXT+="<$RUN_URL|View the workflow run>"
 
           # jq builds the JSON, so quotes and newlines in the text are escaped correctly
           PAYLOAD=$(jq -n --arg text "$TEXT" '{text: $text}')
@@ -317,5 +290,3 @@ jobs:
             -H 'Content-type: application/json' \
             --data "$PAYLOAD" \
             "$SLACK_WEBHOOK_URL"
-
-          rm -f delete-list.txt
