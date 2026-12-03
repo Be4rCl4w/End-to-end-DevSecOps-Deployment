@@ -68,25 +68,25 @@ resource "azurerm_subnet" "vnet_subnets" {
   }
 }
 
-resource "azurerm_container_registry" "acr" {
-  name                          = "myghrunneracr123"
-  resource_group_name           = azurerm_resource_group.rg.name
-  location                      = azurerm_resource_group.rg.location
-  sku                           = "Standard"
-  admin_enabled                 = false
+#resource "azurerm_container_registry" "acr" {
+  #name                          = "myghrunneracr123"
+  #resource_group_name           = azurerm_resource_group.rg.name
+  #location                      = azurerm_resource_group.rg.location
+  #sku                           = "Standard"
+  #admin_enabled                 = false
   #public_network_access_enabled = false
-  anonymous_pull_enabled        = false
-}
+  #anonymous_pull_enabled        = false
+#}
 
-resource "azurerm_key_vault" "kv" {
-  name                      = "Deeamo-kv213"
-  location                  = azurerm_resource_group.rg.location
-  resource_group_name       = azurerm_resource_group.rg.name
-  tenant_id                 = data.azurerm_client_config.current.tenant_id
-  sku_name                  = "standard"
-  rbac_authorization_enabled  = true 
-  public_network_access_enabled = false
-}
+#resource "azurerm_key_vault" "kv" {
+  #name                      = "Deeamo-kv213"
+  #location                  = azurerm_resource_group.rg.location
+  #resource_group_name       = azurerm_resource_group.rg.name
+  #tenant_id                 = data.azurerm_client_config.current.tenant_id
+  #sku_name                  = "standard"
+  #rbac_authorization_enabled  = true 
+  #public_network_access_enabled = false
+#}
 
 resource "azurerm_user_assigned_identity" "ACI" {
   name                = "ACI-identity"
@@ -101,29 +101,29 @@ resource "azurerm_role_assignment" "ACI-id" {
   principal_type       = "ServicePrincipal"
 }
 
-resource "azurerm_storage_account" "tfstate" {
-  name                = "demounique123425"
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = azurerm_resource_group.rg.location
+#resource "azurerm_storage_account" "tfstate" {
+  #name                = "demounique123425"
+  #resource_group_name = azurerm_resource_group.rg.name
+  #location            = azurerm_resource_group.rg.location
 
-  account_tier             = "Standard"
-  account_replication_type = "LRS"
-  shared_access_key_enabled = false
-  default_to_oauth_authentication = true
+  #account_tier             = "Standard"
+  #account_replication_type = "LRS"
+  #shared_access_key_enabled = false
+  #default_to_oauth_authentication = true
 
-  allow_nested_items_to_be_public = false
-  min_tls_version                  = "TLS1_2"
+  #allow_nested_items_to_be_public = false
+  #min_tls_version                  = "TLS1_2"
 
-  blob_properties {
-    versioning_enabled = true
-  }
-}
+  #blob_properties {
+    #versioning_enabled = true
+ #}
+#}
 
-resource "azurerm_storage_container" "tfstate" {
-  name                  = "mi-unique0098"
-  storage_account_id    = azurerm_storage_account.tfstate.id
-  container_access_type = "private"
-}
+#resource "azurerm_storage_container" "tfstate" {
+  #name                  = "mi-unique0098"
+  #storage_account_id    = azurerm_storage_account.tfstate.id
+  #container_access_type = "private"
+#}
 
 resource "azurerm_service_plan" "demo_plan" {
   name                = "bearclaw-plan"
