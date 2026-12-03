@@ -26,47 +26,7 @@ resource "azurerm_resource_group" rg {
   location = "North Europe"
 }
 
-resource "azurerm_virtual_network" "vnet" {
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = azurerm_resource_group.rg.location
-  name                = "demo_vnet"
-  address_space       = ["10.0.0.0/16"]
-}
 
-locals {
-  subnets = {
-    "subnet1" = {
-      address_prefix = "10.0.0.0/24"
-      delegate = true
-    }
-    "subnet2" = {
-      address_prefix = "10.0.1.0/24"
-      delegate = false
-    }
-  }
-}
-
-resource "azurerm_subnet" "vnet_subnets" {
-  for_each             = local.subnets
-  name                 = each.key
-  resource_group_name  = azurerm_resource_group.rg.name
-  virtual_network_name = azurerm_virtual_network.vnet.name
-  address_prefixes     = [each.value.address_prefix]
-
-  # Conditionally add delegation block using dynamic
-  dynamic "delegation" {
-    for_each = each.value.delegate ? [1] : []
-
-    content {
-      name = "app-service-delegation"
-
-      service_delegation {
-        name    = "Microsoft.Web/serverFarms"
-        actions = ["Microsoft.Network/virtualNetworks/subnets/action"]
-      }
-    }
-  }
-}
 
 #resource "azurerm_container_registry" "acr" {
   #name                          = "myghrunneracr123"
@@ -94,12 +54,7 @@ resource "azurerm_user_assigned_identity" "ACI" {
   resource_group_name       = azurerm_resource_group.rg.name
 }
 
-resource "azurerm_role_assignment" "ACI-id" {
-  scope                = azurerm_resource_group.rg.id
-  role_definition_name = "AcrPull"
-  principal_id         = azurerm_user_assigned_identity.ACI.principal_id
-  principal_type       = "ServicePrincipal"
-}
+
 
 #resource "azurerm_storage_account" "tfstate" {
   #name                = "demounique123425"
@@ -146,7 +101,7 @@ resource "azurerm_linux_web_app" "webapp" {
     http2_enabled                     = true
     health_check_path                 = "/healthz"
     health_check_eviction_time_in_min = 5
-    vnet_route_all_enabled            = true
+    vnet_route_all_enabled            = false
 
     application_stack {
       node_version = "24-lts"
@@ -157,7 +112,7 @@ resource "azurerm_linux_web_app" "webapp" {
 
   https_only                                     = true
   public_network_access_enabled                  = false
-  virtual_network_subnet_id                      = azurerm_subnet.vnet_subnets["subnet1"].id
+  #virtual_network_subnet_id                      = azurerm_subnet.vnet_subnets["subnet1"].id
   ftp_publish_basic_authentication_enabled       = false
   webdeploy_publish_basic_authentication_enabled = false
 
