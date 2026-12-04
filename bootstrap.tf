@@ -42,29 +42,29 @@ resource "azurerm_resource_group" rg {
   location = "North Europe"
 }
 
-#resource "azurerm_storage_account" "tfstate" {
-  #name                = "sttfstate1unique123"
-  #resource_group_name = azurerm_resource_group.rg.name
-  #location            = azurerm_resource_group.rg.location
+resource "azurerm_storage_account" "tfstate" {
+  name                = "sttfstate1unique123"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
 
-  #account_tier             = "Standard"
-  #account_replication_type = "LRS"
-  #shared_access_key_enabled = false
-  #default_to_oauth_authentication = true
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+  shared_access_key_enabled = false
+  default_to_oauth_authentication = true
 
-  #allow_nested_items_to_be_public = false
-  #min_tls_version                  = "TLS1_2"
+  allow_nested_items_to_be_public = false
+  min_tls_version                  = "TLS1_2"
 
-  #blob_properties {
-  #  versioning_enabled = true
-  #}
-#}
+  blob_properties {
+    versioning_enabled = true
+  }
+}
 
-#resource "azurerm_storage_container" "tfstate" {
-  #name                  = "tfstate"
-  #storage_account_id    = azurerm_storage_account.tfstate.id
-  #container_access_type = "private"
-#}
+resource "azurerm_storage_container" "tfstate" {
+  name                  = "tfstate"
+  storage_account_id    = azurerm_storage_account.tfstate.id
+  container_access_type = "private"
+}
 
 locals {
   issuer   = "https://token.actions.githubusercontent.com"
@@ -94,7 +94,7 @@ resource "azuread_application_federated_identity_credential" "plan_pr" {
 }
 
 resource "azuread_application_federated_identity_credential" "plan_main" {
-  application_id = azuread_application.deploy.id
+  application_id = azuread_application.plan.id
   display_name   = "github-main-branch"
   issuer         = local.issuer
   audiences      = local.audience
@@ -144,7 +144,7 @@ resource "azurerm_role_assignment" "plan_custom_role" {
 
 # terraform plan takes a state lock, which writes to the blob
 resource "azurerm_role_assignment" "plan_state" {
-  scope                            = data.azurerm_subscription.primary.id  #azurerm_storage_account.tfstate.id
+  scope                            = azurerm_storage_account.tfstate.id
   role_definition_name             = "Storage Blob Data Contributor"
   principal_id                     = azuread_service_principal.plan.object_id
   principal_type                   = "ServicePrincipal"
@@ -277,7 +277,7 @@ resource "azurerm_role_assignment" "delegated_cicd_assignment" {
 }
 
 resource "azurerm_role_assignment" "deploy_state" {
-  scope                            = data.azurerm_subscription.primary.id  #azurerm_storage_account.tfstate.id
+  scope                            = azurerm_storage_account.tfstate.id
   role_definition_name             = "Storage Blob Data Contributor"
   principal_id                     = azuread_service_principal.deploy.object_id
   principal_type                   = "ServicePrincipal"
