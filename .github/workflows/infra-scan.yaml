@@ -22,7 +22,7 @@ concurrency:
 
 env:
   TF_IN_AUTOMATION: "true"
-  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}  
 
 defaults:
   run:
@@ -87,7 +87,7 @@ jobs:
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.11.4
-          terraform_wrapper: false
+          terraform_wrapper: false  
 
       - name: Azure login (OIDC, read-only plan identity)
         uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
@@ -179,7 +179,7 @@ jobs:
         with:
           name: tfplan
           path: workload/tfplan
-          retention-days: 1
+          retention-days: 1 
           if-no-files-found: error
 
   deploy:
@@ -190,16 +190,14 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    #environment:
-      #name: production
+    environment:
+      name: production  
     permissions:
       contents: read
       id-token: write
     concurrency:
       group: terraform-prod
       cancel-in-progress: false
-    outputs:
-      drift: ${{ steps.drift.outputs.drift }}
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -210,12 +208,11 @@ jobs:
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.11.4
-          terraform_wrapper: false
 
       - name: Azure login (OIDC, deploy identity)
         uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
         with:
-          client-id: ${{ secrets.AZURE_PLAN_CLIENT_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
@@ -230,67 +227,3 @@ jobs:
 
       - name: Terraform Apply
         run: terraform apply -input=false tfplan
-
-      - name: Wait for Manual Azure Portal Changes
-        shell: bash
-        run: |
-          echo "Terraform apply complete. Pausing for 600 seconds (5 minutes)..."
-          echo "Make any manual configuration changes in the Azure Portal now."
-          for remaining in $(seq 300 -30 30); do
-            echo "Waiting... ${remaining}s remaining"
-            sleep 30
-          done
-          echo "5-minute wait finished. Proceeding to drift detection."
-
-      - name: Terraform Plan (exit code 2 = drift)
-        id: drift
-        shell: bash
-        run: |
-          set +e
-          # -lock=false: detection is read-only and must not block a running deploy
-          # No -out: this plan is only used to detect drift, never applied
-          terraform plan -input=false -no-color -lock=false -detailed-exitcode
-          code=$?
-          set -e
-          echo "terraform plan exit code: $code"
-
-          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
-
-          # Exit code 1 = the plan itself failed. Fail loudly instead of reporting "no drift".
-          if [ "$code" -eq 1 ]; then
-            echo "::error::terraform plan failed, drift check could not complete"
-            exit 1
-          fi
-
-          if [ "$code" -eq 2 ]; then
-            echo "drift=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "drift=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Notify Slack (drift detected)
-        if: steps.drift.outputs.drift == 'true'
-        continue-on-error: true   # a Slack outage must never fail the deploy
-        shell: bash
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: |
-          if [ -z "$SLACK_WEBHOOK_URL" ]; then
-            echo "::warning::SLACK_WEBHOOK_URL is not set, skipping Slack notification."
-            exit 0
-          fi
-
-          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-
-          TEXT=":warning: *Terraform drift detected*"$'\n'
-          TEXT+="Repository: \`$GITHUB_REPOSITORY\`"$'\n'
-          TEXT+="Infrastructure no longer matches the Terraform config after the deploy."$'\n'
-          TEXT+="<$RUN_URL|View the workflow run>"
-
-          # jq builds the JSON, so quotes and newlines in the text are escaped correctly
-          PAYLOAD=$(jq -n --arg text "$TEXT" '{text: $text}')
-
-          curl --fail-with-body -sS -X POST \
-            -H 'Content-type: application/json' \
-            --data "$PAYLOAD" \
-            "$SLACK_WEBHOOK_URL"
