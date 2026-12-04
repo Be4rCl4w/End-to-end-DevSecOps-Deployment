@@ -233,8 +233,8 @@ The Terraform in `workload/` is written to pass the scans the pipeline runs:
 
 Clone DefectDojo from its Github repo (or download the ZIP file to save time, because of the size of the repo.)
 ```bash
- git clone https://github.com/DefectDojo/django-DefectDojo.git
- cd django-DefectDojo && cd django-DefectDojo
+ git clone `https://github.com/DefectDojo/django-DefectDojo.git`
+ cd django-DefectDojo
  docker compose up
 ```
 
@@ -347,7 +347,7 @@ pre-commit install
 | SAST/SCA findings | Open a PR touching `app/`, then check the run and DefectDojo |
 | IaC findings and plan comment | Open a PR touching `workload/`, then check the Security tab and PR comment |
 | Image gate | Add a dependency with a known fixable critical CVE and watch the Trivy step fail |
-| Auto-remediation | Change a managed setting (for example turn web app networking to public) in the Azure portal, then run the drift workflow and watch it self-heal |
+| Auto-remediation | Change a managed setting (for example a tag) in the Azure portal, then run the drift workflow and watch it self-heal |
 | Approval path and Slack alert | Merge a PR that removes a resource and leave the deploy pending, so the next drift run reports a delete and alerts Slack |
 | Role condition working | Try adding a role assignment for a non-delegable role (for example `Contributor`) in Terraform, and confirm the apply is rejected |
 
@@ -383,8 +383,9 @@ Every design choice has a cost, so here are the known ones:
 Resources here cost money (App Service plan, container registry and the container group).
 
 ```bash
-az group delete --name "DevSecOps-RG" --yes 
-terraform destroy       #this removes the state backend, CI identities and custom roles
+az container delete -g DevSecOps-RG -n my-awesome-app --yes
+cd workload  && terraform destroy       # needs the deploy identity or an admin login
+cd ../bootstrap && terraform destroy    # last: this removes the state backend, CI identities and custom roles
 ```
 
 ## What this project demonstrates

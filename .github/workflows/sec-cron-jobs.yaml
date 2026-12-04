@@ -221,9 +221,9 @@ jobs:
         if: steps.plan.outputs.drift == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: driftplan
-          path: workload/driftplan
-          retention-days: 1   # must outlive a pending approval; plan files can contain secrets
+          name: drift-tfplan
+          path: workload/tfplan
+          retention-days: 3   # must outlive a pending approval; plan files can contain secrets
           if-no-files-found: error
 
       - name: Fail if the plan itself errored
@@ -292,7 +292,7 @@ jobs:
       # Terraform refuses a saved plan if state changed since it was made,
       # so a stale approval fails safely instead of applying outdated changes.
       - name: Terraform Apply
-        run: terraform apply -input=false "driftplan"
+        run: terraform apply -input=false tfplan
 
       - name: Verify no drift remains
         shell: bash
