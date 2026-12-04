@@ -198,6 +198,8 @@ jobs:
     concurrency:
       group: terraform-prod
       cancel-in-progress: false
+    outputs:
+      drift: ${{ steps.drift.outputs.drift }}
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -208,6 +210,7 @@ jobs:
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
         with:
           terraform_version: 1.11.4
+          terraform_wrapper: false
 
       - name: Azure login (OIDC, deploy identity)
         uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
@@ -231,13 +234,13 @@ jobs:
       - name: Wait for Manual Azure Portal Changes
         shell: bash
         run: |
-          echo "Terraform apply complete. Pausing for 600 seconds (10 minutes)..."
+          echo "Terraform apply complete. Pausing for 600 seconds (5 minutes)..."
           echo "Make any manual configuration changes in the Azure Portal now."
-          for remaining in $(seq 600 -60 60); do
+          for remaining in $(seq 300 -30 30); do
             echo "Waiting... ${remaining}s remaining"
-            sleep 60
+            sleep 30
           done
-          echo "10-minute wait finished. Proceeding to drift detection."
+          echo "5-minute wait finished. Proceeding to drift detection."
 
       - name: Terraform Plan (exit code 2 = drift)
         id: drift
@@ -249,6 +252,7 @@ jobs:
           terraform plan -input=false -no-color -lock=false -detailed-exitcode
           code=$?
           set -e
+          echo "terraform plan exit code: $code"
 
           echo "exitcode=$code" >> "$GITHUB_OUTPUT"
 
