@@ -234,7 +234,7 @@ The Terraform in `workload/` is written to pass the scans the pipeline runs:
 Clone DefectDojo from its Github repo (or download the ZIP file to save time, because of the size of the repo.)
 ```bash
  git clone https://github.com/DefectDojo/django-DefectDojo.git
- cd django-DefectDojo && cd django-DefectDojo
+ cd django-DefectDojo 
  docker compose up
 ```
 
@@ -268,7 +268,7 @@ The account you use must be able to create role definitions and conditioned role
 
 ```bash
 az login
-git clone https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deploymen.git
+git clone https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment.git
 terraform init
 terraform plan
 terraform apply
@@ -295,22 +295,22 @@ In **Settings → Environments**:
 
 ### Step 4: Add secrets and variables
 
-In **Settings → Secrets and variables → Actions**, as **repository-level** secrets (some jobs run outside an environment):
+Add these secrets at the level shown in the *Where* column: repository-level under **Settings → Secrets and variables → Actions**, or environment-level under **Settings → Environments → `<environment>`**.:
 
-| Secret | Value | Needed by | Where: repo/production-auto/production
+| Secret | Value | Needed by | Where |
 |---|---|---|---|
-| `AZURE_TENANT_ID` | Entra tenant ID | All Azure jobs | All |
-| `AZURE_SUBSCRIPTION_ID` | Subscription ID | All Azure jobs | All |
-| `AZURE_PLAN_CLIENT_ID` | Plan identity app ID | Plan and drift detection | Repo |
-| `AZURE_CLIENT_ID` | Deploy identity app ID | Apply, app deploy, remediation | production and production-auto |
-| `ACR_NAME` and `ACR_LOGIN_SERVER` | Registry name / `<name>.azurecr.io` | App pipeline (set in Step 8) | production and production-auto |
-| `ACI_MANAGED_IDENTITY_ID` | Full resource ID of the container identity | App pipeline (set in Step 8) | production and production-auto |
-| `DEFECTDOJO_URL` and `DEFECTDOJO_TOKEN` | Instance URL (no trailing slash) and API v2 key | Code scan pipeline | Repo |
-| `PRODUCT_TYPE` | DefectDojo product type name | Code scan pipeline | Repo |
-| `SEMGREP_APP_TOKEN` | Semgrep token (optional) | Code scan pipeline | Repo |
-| `SLACK_WEBHOOK_URL` | Incoming webhook URL | Drift pipeline | Repo |
+| `AZURE_TENANT_ID` | Entra tenant ID | All Azure jobs | Repository |
+| `AZURE_SUBSCRIPTION_ID` | Subscription ID | All Azure jobs | Repository |
+| `AZURE_PLAN_CLIENT_ID` | Plan identity app ID | Plan and drift detection | Repository |
+| `AZURE_CLIENT_ID` | Deploy identity app ID | Apply, app deploy, remediation | `production` and `production-auto` |
+| `ACR_NAME` and `ACR_LOGIN_SERVER` | Registry name / `<name>.azurecr.io` | App pipeline (set in Step 6) | `production` and `production-auto` |
+| `ACI_MANAGED_IDENTITY_ID` | Full resource ID of the container identity | App pipeline (set in Step 6) | `production` and `production-auto` |
+| `DEFECTDOJO_URL` and `DEFECTDOJO_TOKEN` | Instance URL (no trailing slash) and API v2 key | Code scan pipeline | Repository |
+| `PRODUCT_TYPE` | DefectDojo product type name | Code scan pipeline | Repository |
+| `SEMGREP_APP_TOKEN` | Semgrep token (optional) | Code scan pipeline | Repository |
+| `SLACK_WEBHOOK_URL` | Incoming webhook URL | Drift pipeline | Repository |
 
-Repository **variable**: `IMAGE_NAME` (for example `my-app`). production and production-auto
+Repository **variable**: `IMAGE_NAME` (for example `my-app`), set in both `production` and `production-auto`.
 
 
 ### Step 5: Prepare DefectDojo and Slack
