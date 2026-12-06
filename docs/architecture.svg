@@ -6,7 +6,7 @@
 <rect x="10" y="250" width="190" height="260" rx="8" fill="#FAFAFA" stroke="#7A7A7A" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="22" y="272" font-size="13" font-weight="700" fill="#7A7A7A">Developer workstation</text>
 <rect x="280" y="110" width="480" height="700" rx="8" fill="#F6F8FA" stroke="#24292F" stroke-width="1.5" stroke-dasharray="6 4"/>
-<text x="292" y="132" font-size="13" font-weight="700" fill="#24292F">GitHub Actions</text>
+<text x="748" y="132" font-size="13" font-weight="700" text-anchor="end" fill="#24292F">GitHub Actions</text>
 <rect x="940" y="110" width="540" height="700" rx="8" fill="#F3F9FF" stroke="#0078D4" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="952" y="132" font-size="13" font-weight="700" fill="#0078D4">Azure subscription</text>
 <rect x="965" y="140" width="490" height="130" rx="8" fill="#FFFFFF" stroke="#9DC3E6" stroke-width="1.5"/>
@@ -18,11 +18,11 @@
 <text x="232" y="437" font-size="11" fill="#FFFFFF" text-anchor="middle" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">push / PR</text>
 <text x="232" y="437" font-size="11" fill="#303030" text-anchor="middle">push / PR</text>
 <path d="M440,150 L440,117.5 L440,117.5 L440,85" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
-<text x="450" y="122" font-size="11" fill="#FFFFFF" text-anchor="start" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">import-scan API</text>
-<text x="450" y="122" font-size="11" fill="#303030" text-anchor="start">import-scan API</text>
-<path d="M650,150 L650,117.5 L650,117.5 L650,85" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
-<text x="660" y="122" font-size="11" fill="#FFFFFF" text-anchor="start" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">semgrep ci</text>
-<text x="660" y="122" font-size="11" fill="#303030" text-anchor="start">semgrep ci</text>
+<text x="432" y="124" font-size="11" fill="#FFFFFF" text-anchor="end" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">import-scan API</text>
+<text x="432" y="124" font-size="11" fill="#303030" text-anchor="end">import-scan API</text>
+<path d="M600,150 L600,117.5 L600,117.5 L600,85" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="608" y="102" font-size="11" fill="#FFFFFF" text-anchor="start" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">semgrep ci</text>
+<text x="608" y="102" font-size="11" fill="#303030" text-anchor="start">semgrep ci</text>
 <path d="M760,205 L862.5,205 L862.5,205 L965,205" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
 <text x="772" y="173" font-size="11" fill="#FFFFFF" text-anchor="start" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">OIDC token exchange</text>
 <text x="772" y="173" font-size="11" fill="#303030" text-anchor="start">OIDC token exchange</text>
@@ -52,6 +52,13 @@
 <path d="M520,790 L520,827.5 L520,827.5 L520,865" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
 <text x="530" y="832" font-size="11" fill="#FFFFFF" text-anchor="start" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">alert when plan deletes</text>
 <text x="530" y="832" font-size="11" fill="#303030" text-anchor="start">alert when plan deletes</text>
+<path d="M310,385 L297,385 L297,85" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
+<path d="M310,555 L297,555 L297,85" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
+<text x="290" y="192" font-size="11" fill="#FFFFFF" text-anchor="end" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">findings from</text>
+<text x="290" y="192" font-size="11" fill="#303030" text-anchor="end">findings from</text>
+<text x="290" y="205" font-size="11" fill="#FFFFFF" text-anchor="end" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">every pipeline</text>
+<text x="290" y="205" font-size="11" fill="#303030" text-anchor="end">every pipeline</text>
+<path d="M310,725 L297,725 L297,85" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
 <path d="M1025,563 L1025,601.5 L1025,601.5 L1025,640" fill="none" stroke="#505050" stroke-width="1.6" marker-end="url(#ah)"/>
 <text x="1035" y="606" font-size="11" fill="#FFFFFF" text-anchor="start" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round">pull via managed identity</text>
 <text x="1035" y="606" font-size="11" fill="#303030" text-anchor="start">pull via managed identity</text>
@@ -59,11 +66,11 @@
 <text x="324" y="176" font-size="14" font-weight="700" fill="#1B1B1B">Code scan pipeline (on PR to app/)</text>
 <text x="324" y="200" font-size="12.5" fill="#333">Semgrep + njsscan (SAST)</text>
 <text x="324" y="220" font-size="12.5" fill="#333">Retire.js + CycloneDX SBOM (SCA)</text>
-<text x="324" y="240" font-size="12.5" fill="#333">Gitleaks (secrets), SARIF to Security tab</text>
+<text x="324" y="240" font-size="12.5" fill="#333">Gitleaks (secrets)</text>
 <rect x="310" y="320" width="420" height="130" rx="8" fill="#FFFFFF" stroke="#0078D4" stroke-width="1.5" filter="url(#sh)"/>
 <text x="324" y="346" font-size="14" font-weight="700" fill="#1B1B1B">Infra pipeline (on workload/)</text>
-<text x="324" y="370" font-size="12.5" fill="#333">Checkov IaC scan, terraform plan, PR comment</text>
-<text x="324" y="390" font-size="12.5" fill="#333">Saved-plan apply after reviewer approval</text>
+<text x="324" y="370" font-size="12.5" fill="#333">Checkov IaC scan + Gitleaks</text>
+<text x="324" y="390" font-size="12.5" fill="#333">terraform plan, PR comment, gated apply</text>
 <rect x="324" y="418" width="151" height="22" rx="11" fill="#FFF4CE" stroke="#C8A400"/>
 <text x="400" y="433" font-size="11" text-anchor="middle" fill="#6B5500">approval: production</text>
 <rect x="310" y="490" width="420" height="130" rx="8" fill="#FFFFFF" stroke="#0078D4" stroke-width="1.5" filter="url(#sh)"/>
@@ -82,12 +89,12 @@
 <text x="39" y="421" font-size="14" font-weight="700" fill="#1B1B1B">pre-commit hook</text>
 <text x="39" y="445" font-size="12.5" fill="#333">Gitleaks scans</text>
 <text x="39" y="465" font-size="12.5" fill="#333">staged changes</text>
-<rect x="345" y="25" width="190" height="60" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.5" filter="url(#sh)"/>
-<text x="440.0" y="51" font-size="14" font-weight="700" text-anchor="middle" fill="#1B1B1B">DefectDojo</text>
-<text x="440.0" y="70" font-size="11" text-anchor="middle" fill="#555">central vuln management</text>
-<rect x="560" y="25" width="190" height="60" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.5" filter="url(#sh)"/>
-<text x="655.0" y="51" font-size="14" font-weight="700" text-anchor="middle" fill="#1B1B1B">Semgrep platform</text>
-<text x="655.0" y="70" font-size="11" text-anchor="middle" fill="#555">optional</text>
+<rect x="285" y="25" width="215" height="60" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.5" filter="url(#sh)"/>
+<text x="392.5" y="51" font-size="14" font-weight="700" text-anchor="middle" fill="#1B1B1B">DefectDojo</text>
+<text x="392.5" y="70" font-size="11" text-anchor="middle" fill="#555">findings from every scanner</text>
+<rect x="520" y="25" width="190" height="60" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.5" filter="url(#sh)"/>
+<text x="615.0" y="51" font-size="14" font-weight="700" text-anchor="middle" fill="#1B1B1B">Semgrep platform</text>
+<text x="615.0" y="70" font-size="11" text-anchor="middle" fill="#555">optional</text>
 <rect x="420" y="865" width="200" height="60" rx="8" fill="#FFFFFF" stroke="#8A8A8A" stroke-width="1.5" filter="url(#sh)"/>
 <text x="520.0" y="891" font-size="14" font-weight="700" text-anchor="middle" fill="#1B1B1B">Slack</text>
 <text x="520.0" y="910" font-size="11" text-anchor="middle" fill="#555">team alert on deletes</text>
@@ -128,4 +135,5 @@
 <text x="1385.0" y="726" font-size="10.5" font-weight="400" text-anchor="middle" fill="#666">shared keys off</text>
 <text x="940" y="838" font-size="11.5" fill="#444">Every GitHub-to-Azure call uses short-lived OIDC tokens. Plan jobs get a read-only role;</text>
 <text x="940" y="855" font-size="11.5" fill="#444">only approved deploy and remediation jobs receive the deploy identity.</text>
+<text x="940" y="872" font-size="11.5" fill="#444">All third-party actions and the container base image are pinned to commit SHAs and digests.</text>
 </svg>
