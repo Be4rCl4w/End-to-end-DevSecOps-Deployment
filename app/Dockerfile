@@ -1,11 +1,11 @@
 # ---- Stage 1: install production dependencies ----
-FROM node:24.22.1-alpine AS deps
+FROM node:24.23.0-alpine3.25@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev && npm cache clean --force
 
 # ---- Stage 2: minimal runtime image ----
-FROM node:24.22.1-alpine
+FROM node:24.23.0-alpine3.25@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 ENV NODE_ENV=production
 WORKDIR /app
 

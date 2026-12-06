@@ -24,8 +24,7 @@ jobs:
   Scan_with_ZAP:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Runs only on the 04:00 AM WAT cron schedule, simultaneously with 'detect'
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       issues: write
@@ -36,10 +35,30 @@ jobs:
           persist-credentials: false
 
       - name: ZAP Scan
-        uses: zaproxy/action-baseline@v0.15.0
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 #v0.15.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           target: 'http://my-awesome-app.northeurope.azurecontainer.io:3000/'
+          cmd_options: '-x zap_report.xml'
+          artifact_name: ''
+          allow_issue_writing: false
+          fail_action: false
+
+      - name: Upload to DefectDojo
+        uses: DefectDojo/defectdojo-action@19cdb2252df096dde1757c6c4e13158dda922311 # v1.0.0
+        if: always()
+        with:
+          defectdojo-url: ${{ secrets.DEFECTDOJO_URL }}
+          api-token: ${{ secrets.DEFECTDOJO_TOKEN }}
+          scan-type: 'ZAP Scan'
+          file: 'zap_report.xml'
+          product-name: ${{ github.event.repository.name }}
+          engagement-name: 'GitHub CD'
+          product-type-name: ${{ secrets.PRODUCT_TYPE }}
+          branch-tag: ${{ github.head_ref || github.ref_name }}
+          auto-create-context: true
+          close-old-findings: true
+          active: true
 
   detect:
     name: Detect drift
@@ -67,7 +86,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Azure login (OIDC, read-only plan identity)
-        uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_PLAN_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -83,7 +102,7 @@ jobs:
           set +e
           # -lock=false: detection is read-only and must not block a running deploy
           terraform plan -input=false -no-color -lock=false \
-            -detailed-exitcode -out=tfplan > plan.txt 2>&1
+            -detailed-exitcode -out=drift-tfplan > plan.txt 2>&1
           code=$?
           set -e
 
@@ -99,7 +118,7 @@ jobs:
         id: summary
         if: steps.plan.outputs.drift == 'true'
         run: |
-          terraform show -json tfplan > plan.json
+          terraform show -json drift-tfplan > plan.json
 
           # Counts, plus has_delete = true when any resource is deleted or replaced
           jq -r '
@@ -125,8 +144,7 @@ jobs:
       - name: Notify Slack (delete waiting for approval)
         if: >-
           steps.plan.outputs.drift == 'true' &&
-          steps.summary.outputs.has_delete == 'true' &&
-          (github.event_name == 'schedule' || inputs.remediate)
+          steps.summary.outputs.has_delete == 'true' && inputs.remediate
         continue-on-error: true   # a Slack outage must never block drift detection
         shell: bash
         env:
@@ -237,9 +255,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [detect]
     timeout-minutes: 60
-    if: >-
-      needs.detect.outputs.drift == 'true' &&
-      (github.event_name == 'schedule' || inputs.remediate)
+    if: needs.detect.outputs.drift == 'true' && inputs.remediate
     # Plans with deletions use "production" (required reviewers = manual approval).
     # Everything else uses "production-auto" (no reviewers = runs immediately).
     environment:
@@ -274,7 +290,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Azure login (OIDC, deploy identity)
-        uses: azure/login@6b2456866fc08b011acb422a92a4aa20e2c4de32 # v2
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}

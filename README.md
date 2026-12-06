@@ -11,6 +11,7 @@
 ![SAST](https://img.shields.io/badge/SAST-Semgrep%20%7C%20njsscan-1B2A3D)
 ![SCA](https://img.shields.io/badge/SCA-Retire.js%20%7C%20CycloneDX%20SBOM-F7DF1E?logoColor=black)
 ![Secrets](https://img.shields.io/badge/Secrets-Gitleaks-2C3E50)
+![Supply chain](https://img.shields.io/badge/Supply%20Chain-SHA--pinned%20actions%20%26%20images-success)
 ![IaC Scan](https://img.shields.io/badge/IaC%20Scan-Checkov-5C2D91)
 ![Container Scan](https://img.shields.io/badge/Container%20Scan-Trivy-1904DA?logo=trivy&logoColor=white)
 ![DAST](https://img.shields.io/badge/DAST-OWASP%20ZAP-00549E?logo=zap&logoColor=white)
@@ -32,11 +33,13 @@
 
 - **Keyless, least-privilege authentication: Uses GitHub Actions OIDC federated credentials to authenticate to Azure with purpose-built custom RBAC roles (DevSecOps Plan Reader for read-only planning/drift checks; DevSecOps CICD Role plus ABAC-constrained RBAC delegation scoped to deployment/remediation environments) without long-lived client secrets or broad built-in roles like Contributor or Owner.**
 
-- **Shift-left & continuous scanning: Combines pre-commit secret scanning (gitleaks), pull-request SAST/SCA/SBOM/secrets checks (Semgrep, njsscan, Retire.js, CycloneDX, Gitleaks), IaC policy checks (Checkov), container image scanning (Trivy), and daily dynamic application security testing (OWASP ZAP baseline).**
+- **Shift-left & continuous scanning: Combines pre-commit secret scanning (gitleaks), pull-request SAST/SCA/SBOM/secrets checks (Semgrep, njsscan, Retire.js, CycloneDX, Gitleaks), IaC policy checks (Checkov), container image scanning (Trivy), and daily dynamic application security testing (OWASP ZAP baseline). Gitleaks also guards the infrastructure pipeline.**
 
-- **Centralized vulnerability tracking: Programmatically ingests multi-scanner findings into DefectDojo (with optional Semgrep platform integration) and surfaces SARIF/PR feedback directly in GitHub.**
+- **Centralized vulnerability tracking: Programmatically ingests findings from every scanner (SAST, SCA, secrets, IaC, container and DAST) into DefectDojo, with optional Semgrep platform integration. njsscan results also appear in the GitHub Security tab, and Terraform plans appear as pull-request comments.**
 
 - **Safe, risk-tiered drift remediation: Runs daily drift detection (terraform plan -detailed-exitcode) and automatically remediates non-destructive drift while gating destructive changes (delete or replace) behind Slack alerts and manual approval on the production GitHub environment.**
+
+- **Pinned, immutable supply chain: Every GitHub Action is pinned to a full commit SHA and the Docker base image to a `sha256` digest, never a mutable tag such as `v2` or `latest`, so a hijacked tag cannot slip malicious code into pipelines that hold cloud credentials.**
 
 
 ## The problem
@@ -51,17 +54,20 @@ Security usually breaks down in delivery pipelines in predictable ways:
 
 ## The solution
 
-The project treats the pipeline as a layered set of controls, each catching what the previous layer can miss:
+The project treats the pipeline as a layered set of controls, each catching what the previous layer can miss, with every scanner feeding one place:
 
 ```
- Developer      Pull request             Release                    Runtime
- ─────────      ────────────             ───────                    ───────
- Gitleaks   →   SAST (Semgrep, njsscan)  Trivy image gate       →   Daily OWASP ZAP scan
- pre-commit     SCA + SBOM (Retire.js)    Plan review + approval     Daily drift detection
-                Secrets (Gitleaks)        Saved-plan apply           Auto / gated remediation
-                IaC scan (Checkov)                                   Slack alerts
-                          ↓
-                 DefectDojo · Semgrep platform · GitHub Security tab
+ Developer     Pull request                Release                      Runtime
+ ─────────     ────────────                ───────                      ───────
+ Gitleaks  →   SAST (Semgrep, njsscan)     Trivy image gate (blocks) →  Daily OWASP ZAP scan
+ pre-commit    SCA + SBOM (Retire.js)      Plan review + approval       Daily drift detection
+ hook          Secrets (Gitleaks)          Saved-plan apply             Auto / gated remediation
+               IaC scan (Checkov)                                       Slack alert if a delete waits
+                       │                           │                            │
+                       └───────────────────────────┼────────────────────────────┘
+                                                   ▼
+                           DefectDojo: findings from every scanner
+                           (plus Semgrep platform and the GitHub Security tab)
 ```
 
 
@@ -86,9 +92,9 @@ flowchart TD
 .
 ├── .github/workflows/
 │   ├── custom-code-scan.yaml   # SAST, SCA, secrets scans -> DefectDojo
-│   ├── infra-scan.yaml         # IaC scan, plan on PR, gated apply on main
-│   ├── build-and-push.yaml     # Test, build, scan image, push to ACR, deploy to ACI
-│   └── sec-cron-jobs.yaml      # Daily DAST + drift detection and remediation
+│   ├── infra-scan.yaml         # IaC + secrets scan -> DefectDojo, plan on PR, gated apply on main
+│   ├── build-and-push.yaml     # Test, build, Trivy scan -> DefectDojo, push to ACR, deploy to ACI
+│   └── sec-cron-jobs.yaml      # Daily DAST -> DefectDojo, drift detection and remediation
 ├── app/                        # Node.js application and Dockerfile
 ├── workload/                   # Terraform for the application infrastructure (infra.tf)
 ├── bootstrap.tf                # One-time Terraform: state backend, CI identities, custom roles
@@ -109,21 +115,23 @@ Runs on pull requests that touch `app/`, and on demand.
 ### 2. Infrastructure pipeline (`infra-scan.yaml`)
 Runs on changes under `workload/`.
 
-- **Checkov** scans the Terraform and uploads SARIF to the Security tab.
+- **Checkov** scans the Terraform and imports its JSON report into **DefectDojo** (a `Checkov Scan` test). Findings are advisory (`soft_fail`).
+- **Gitleaks** also scans here. A secret finding fails the scan job, which blocks the plan and the deploy.
 - **`terraform plan`** runs with the read-only identity. On pull requests the plan is posted (and updated in place) as a PR comment.
 - On `main`, the plan is saved as an artifact, and the **deploy** job applies *that exact plan* after a reviewer approves the `production` environment.
 
 ### 3. Application pipeline (`build-and-push.yaml`)
 Runs on changes under `app/`.
 
-- Tests run first. The image is built, tagged with the commit SHA, and scanned with **Trivy**.
+- Tests run first. The image is built from a **digest-pinned base image**, tagged with the commit SHA, and scanned with **Trivy**.
+- Trivy's JSON report is imported into **DefectDojo** (a `Trivy Scan` test), whether or not the scan passes.
 - Fixable `CRITICAL` or `HIGH` vulnerabilities **fail the build before the image reaches the registry**.
 - The image is deployed to **Azure Container Instances**, which pulls from ACR with a **user-assigned managed identity**, so no registry passwords exist.
 
 ### 4. Daily security jobs (`sec-cron-jobs.yaml`)
 Runs daily at 03:00 UTC.
 
-- **OWASP ZAP baseline scan** (DAST) against the running application. Findings are raised as GitHub issues.
+- **OWASP ZAP baseline scan** (DAST) against the running application. The report is imported into **DefectDojo** (a `ZAP Scan` test), so DAST findings are triaged in the same place as everything else.
 - **Drift detection** with `terraform plan -detailed-exitcode` using the read-only identity. A single de-duplicated GitHub issue tracks drift, updates each day and closes itself when the drift is gone.
 - **Remediation** is risk-tiered (see the decision flow above).
 
@@ -135,13 +143,14 @@ Gitleaks scans staged changes and blocks a commit that contains a secret, before
 | Stage | Control | Tool | Behaviour |
 |---|---|---|---|
 | Commit | Secrets | Gitleaks (pre-commit) | Blocks the commit |
-| Pull request | SAST | Semgrep, njsscan | Advisory: reported to DefectDojo and the Security tab |
+| Pull request | SAST | Semgrep, njsscan | Advisory: reported to DefectDojo (njsscan also in the Security tab) |
 | Pull request | SCA and SBOM | Retire.js, CycloneDX | Advisory: reported to DefectDojo |
-| Pull request | Secrets | Gitleaks action | Advisory: reported to DefectDojo |
-| Pull request | IaC misconfiguration | Checkov | Advisory (`soft_fail`): SARIF in the Security tab |
-| Release | Container vulnerabilities | Trivy | **Blocks** the push on fixable CRITICAL/HIGH |
+| Pull request | Secrets | Gitleaks action | Advisory in the code scan, reported to DefectDojo. **Blocks** the infrastructure pipeline |
+| Pull request | IaC misconfiguration | Checkov | Advisory (`soft_fail`): reported to DefectDojo |
+| Build | Supply chain | SHA-pinned actions and base image | Immutable references: a moved tag cannot change what runs |
+| Release | Container vulnerabilities | Trivy | **Blocks** the push on fixable CRITICAL/HIGH, results reported to DefectDojo |
 | Release | Infrastructure change control | Plan review plus environment approval | **Blocks** the apply until approved |
-| Runtime | DAST | OWASP ZAP | Daily, raises an issue |
+| Runtime | DAST | OWASP ZAP | Daily, reported to DefectDojo |
 | Runtime | Configuration drift | `terraform plan` | Daily, auto-fix or gated fix |
 
 ## Design decisions
@@ -155,7 +164,7 @@ Gitleaks scans staged changes and blocks a commit that contains a secret, before
 **Custom roles instead of `Contributor` and `Reader`.** A pipeline identity with `Contributor` on the subscription can modify or delete almost anything in it, and a compromised workflow inherits that blast radius. Both identities use purpose-built roles instead:
 
 - The **deploy role** grants full control over only the resource providers this project manages, plus policy management. It excludes role assignments, role definitions and locks.
-- The **plan role** is built from the *same* provider list, restricted to `/*/read`, plus the two list actions Terraform needs to refresh an App Service. Both roles read from one list in Terraform, so they cannot drift apart.
+- The **plan role** covers the same resource providers, restricted to `/*/read`, plus the two list actions Terraform needs to refresh an App Service. Keeping both roles on the same provider list means a resource the pipeline can deploy is also one it can plan.
 
 **Delegated role assignments with an ABAC condition.** The workload needs to create role assignments (for example, `AcrPull` for the container identity), which normally means a powerful role such as `Owner`. Instead, the deploy identity gets *Role Based Access Control Administrator* with a condition:
 
@@ -163,7 +172,7 @@ Gitleaks scans staged changes and blocks a commit that contains a secret, before
 - it can assign them only to **service principals**, never to users or groups
 - it cannot assign `Owner`, `Contributor`, or itself any elevated role
 
-The allowed role IDs are looked up by name from Azure instead of hand-typed, so a mistyped GUID cannot silently allow the wrong role.
+The allowed role IDs are written out in the condition, with the role names beside them in a comment. Check them against Azure before applying (`az role definition list --name AcrPull --query "[0].name" -o tsv`), because a wrong GUID would silently allow the wrong role.
 
 | Identity | Trusted OIDC subjects | Azure roles | Used for |
 |---|---|---|---|
@@ -204,13 +213,33 @@ The allowed role IDs are looked up by name from Azure instead of hand-typed, so 
 
 **Layered, complementary tools.** Each class of problem is covered by a tool built for it, rather than one tool trying to cover everything.
 
-**Central vulnerability management.** Every report is imported into **DefectDojo**, so findings from different tools share one triage workflow, deduplication and history. Semgrep also reports to its own platform where the organisation uses it.
+**Central vulnerability management.** Every scanner reports into **DefectDojo**: the code scans, Checkov, Trivy and ZAP all import their results, so findings from different tools share one triage workflow, deduplication and history. Semgrep also reports to its own platform where the organisation uses it.
 
-**Normalised artifacts.** Each scan job copies its output into one folder with fixed filenames before uploading. That removes the path-mismatch failures that otherwise cause silent "missing file" gaps.
+**Two engagements, by purpose.** Pull-request scans (code and infrastructure) report to a `GitHub CI` engagement, and post-merge scans (Trivy and ZAP) report to a `GitHub CD` engagement, so findings stay separated by when they were found. Scans of a whole target (Trivy, ZAP) set `close_old_findings`, so a fixed finding closes by itself. Pull-request scans leave it off, so results from one branch cannot close findings reported from another.
 
-**Enforcement where it is cheap and accurate, advice elsewhere.** Gates are placed where false positives are low or the cost of a miss is high (secrets at commit, fixable critical image CVEs, infrastructure changes). Noisier SAST, SCA and IaC checks are advisory by default, so developers keep moving while findings still land in a tracked backlog. Making any scan blocking is a one-line change.
+**Normalised artifacts.** The code-scan jobs copy their output into one folder with fixed filenames before uploading. That removes the path-mismatch failures that otherwise cause silent "missing file" gaps.
+
+**Enforcement where it is cheap and accurate, advice elsewhere.** Gates are placed where false positives are low or the cost of a miss is high (secrets at commit and in the infrastructure pipeline, fixable critical image CVEs, infrastructure changes). Noisier SAST, SCA and IaC checks are advisory by default, so developers keep moving while findings still land in a tracked backlog. Making any scan blocking is a one-line change.
 
 **Local checks are a convenience, CI is the control.** The pre-commit hook gives fast feedback, but `--no-verify` can skip it, so the same class of scan also runs in CI.
+
+### Supply chain integrity
+
+**Everything the pipeline runs is pinned to an immutable reference.** Every third-party GitHub Action is referenced by its full 40-character commit SHA, and the Docker base image by its `sha256` digest. None uses a mutable tag such as `v2` or `latest`. The readable version stays beside the pin as a comment:
+
+```yaml
+- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+```
+
+```dockerfile
+FROM <base-image>:<tag>@sha256:<64-character-digest>
+```
+
+**Why it matters here.** A tag is a pointer its owner can move at any time. If a maintainer account is compromised, an attacker can repoint `@v2` to malicious code, and every workflow that references it runs that code on its next trigger. These jobs are worth attacking: they run with `id-token: write` to mint Azure tokens, and they handle the DefectDojo token and Slack webhook. A SHA or digest is content-addressed, so the code that was reviewed is the code that runs, builds are reproducible, and any dependency change appears as a visible diff in a pull request.
+
+**Pins and scanning work together.** A digest freezes *which* image is used, not whether that image is vulnerable. Trivy scans the built image on every run against the current vulnerability database, so a newly disclosed CVE in the pinned base image still fails the gate. The image is built once, tagged with the commit SHA and pushed only after the scan passes, so what Trivy scanned is exactly what gets deployed.
+
+**Trade-off.** Pins do not update themselves, and that stops silent attacks and silent security patches alike. Enable Dependabot for the `github-actions` and `docker` ecosystems so that bumps arrive as reviewed pull requests. Check each new SHA against the project's release tag, and make sure it belongs to the action's own repository, because a commit from a fork can be referenced through the upstream repository's URL. GitHub also offers a policy under **Settings, Actions, General** that rejects actions not pinned to a full-length commit SHA. Check that it is available for your repository or organisation, and turn it on so an unpinned reference fails the run instead of relying on a reviewer noticing it.
 
 ### Secure-by-default infrastructure
 
@@ -227,7 +256,7 @@ The Terraform in `workload/` is written to pass the scans the pipeline runs:
 - An Azure subscription where you can create resources, custom role definitions and role assignments (for example `Owner`), plus permission to create Entra ID app registrations
 - A GitHub repository (private or public) and admin rights to create environments and secrets
 - Locally: Azure CLI, Terraform 1.5 or later (the pipelines pin 1.11.4), Git, Python 3.9+ and [Gitleaks](https://github.com/gitleaks/gitleaks)
-- A reachable [DefectDojo](https://github.com/DefectDojo/django-DefectDojo) instance, a Semgrep account (optional), and a Slack workspace with  *incoming webhook URL* configured.
+- A reachable [DefectDojo](https://github.com/DefectDojo/django-DefectDojo) instance, a Semgrep account (optional), and a Slack workspace with an *incoming webhook URL* configured.
 
 > **DefectDojo must be reachable from GitHub-hosted runners.** `localhost` will not work. Use a hosted instance, a private network, a self-hosted runner or a tunnel for testing. For this, we will use Docker Desktop locally, and use `cloudflared` to get a unique URL.
 
@@ -269,6 +298,7 @@ The account you use must be able to create role definitions and conditioned role
 ```bash
 az login
 git clone https://github.com/Be4rCl4w/End-to-end-DevSecOps-Deployment.git
+cd End-to-end-DevSecOps-Deployment
 terraform init
 terraform plan
 terraform apply
@@ -295,7 +325,7 @@ In **Settings → Environments**:
 
 ### Step 4: Add secrets and variables
 
-Add these secrets at the level shown in the *Where* column: repository-level under **Settings → Secrets and variables → Actions**, or environment-level under **Settings → Environments → `<environment>`**.:
+Add these secrets at the level shown in the *Where* column: repository-level under **Settings → Secrets and variables → Actions**, or environment-level under **Settings → Environments → `<environment>`**.
 
 | Secret | Value | Needed by | Where |
 |---|---|---|---|
@@ -305,17 +335,19 @@ Add these secrets at the level shown in the *Where* column: repository-level und
 | `AZURE_CLIENT_ID` | Deploy identity app ID | Apply, app deploy, remediation | `production` and `production-auto` |
 | `ACR_NAME` and `ACR_LOGIN_SERVER` | Registry name / `<name>.azurecr.io` | App pipeline (set in Step 6) | `production` and `production-auto` |
 | `ACI_MANAGED_IDENTITY_ID` | Full resource ID of the container identity | App pipeline (set in Step 6) | `production` and `production-auto` |
-| `DEFECTDOJO_URL` and `DEFECTDOJO_TOKEN` | Instance URL (no trailing slash) and API v2 key | Code scan pipeline | Repository |
-| `PRODUCT_TYPE` | DefectDojo product type name | Code scan pipeline | Repository |
+| `DEFECTDOJO_URL` and `DEFECTDOJO_TOKEN` | Instance URL (no trailing slash) and API v2 key | All four pipelines | Repository |
+| `PRODUCT_TYPE` | Name of an existing DefectDojo product type | All four pipelines | Repository |
 | `SEMGREP_APP_TOKEN` | Semgrep token (optional) | Code scan pipeline | Repository |
 | `SLACK_WEBHOOK_URL` | Incoming webhook URL | Drift pipeline | Repository |
 
 Repository **variable**: `IMAGE_NAME` (for example `my-app`), set in both `production` and `production-auto`.
 
+Repository-level secrets are also readable by jobs that run inside an environment, so the app pipeline's build job (which runs in `production-auto`) can use the DefectDojo secrets.
+
 
 ### Step 5: Prepare DefectDojo and Slack
 
-- **DefectDojo:** To get `DEFECTDOJO_URL`, install `cloudflared` by running `choco install cloudflared`. After the intallation, run ` cloudflared tunnel --url http://localhost:8080 --http-host-header localhost:8080`. This will create a unique URL. Copy it and use it as `DEFECTDOJO_URL`. Make sure you have set up DefectDojo and it is running as described in **Prerequisites**. Generate its API key. (the pipeline uses `Semgrep JSON Report`, `Retire.js Scan`, `CycloneDX Scan` and `SARIF`).
+- **DefectDojo:** To get `DEFECTDOJO_URL`, install `cloudflared` by running `choco install cloudflared`. After the installation, run `cloudflared tunnel --url http://localhost:8080 --http-host-header localhost:8080`. This will create a unique URL. Copy it and use it as `DEFECTDOJO_URL`. Make sure you have set up DefectDojo and it is running as described in **Prerequisites**. Generate its API key. The pipelines import with these scan types: `Semgrep JSON Report`, `Retire.js Scan`, `CycloneDX Scan`, `SARIF`, `Checkov Scan`, `Trivy Scan` and `ZAP Scan`. Create the product type named in `PRODUCT_TYPE`; the pipelines then create the product and the `GitHub CI` and `GitHub CD` engagements automatically (`auto_create_context`), as long as the API user is allowed to add products to that product type. Free tunnel URLs change on every restart, so update `DEFECTDOJO_URL` each time.
 - **Slack:** create an app with Incoming Webhooks enabled, add a webhook to your alerts channel and store the URL as a secret.
 
 ### Step 6: Deploy in the right order
@@ -345,8 +377,9 @@ pre-commit install
 |---|---|
 | Secret blocked at commit | Stage a file containing a fake token-shaped string and commit |
 | SAST/SCA findings | Open a PR touching `app/`, then check the run and DefectDojo |
-| IaC findings and plan comment | Open a PR touching `workload/`, then check the Security tab and PR comment |
-| Image gate | Add a dependency with a known fixable critical CVE and watch the Trivy step fail |
+| IaC findings and plan comment | Open a PR touching `workload/`, then check the PR comment and the `Checkov Scan` test in DefectDojo |
+| Image gate and findings | Add a dependency with a known fixable critical CVE and watch the Trivy step fail. The `Trivy Scan` test in DefectDojo should show the finding |
+| DAST findings | After the next scheduled run (03:00 UTC), check the `ZAP Scan` test in the `GitHub CD` engagement |
 | Auto-remediation | Change a managed setting (for example turn web app networking to public) in the Azure portal, then run the drift workflow and watch it self-heal |
 | Approval path and Slack alert | Merge a PR that removes a resource and leave the deploy pending, so the next drift run reports a delete and alerts Slack |
 | Role condition working | Try adding a role assignment for a non-delegable role (for example `Contributor`) in Terraform, and confirm the apply is rejected |
@@ -355,11 +388,14 @@ pre-commit install
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `AuthorizationFailed` on a resource type | Its resource provider is not in `cicd_providers` | Add the provider and re-apply the bootstrap |
-| A role assignment is rejected during apply | The role is not in `delegable_roles`, or `principal_type` is missing | Add the role to the list or set `principal_type = "ServicePrincipal"` |
+| `AuthorizationFailed` on a resource type | Its resource provider is not in the deploy or plan role | Add the provider to both role definitions and re-apply the bootstrap |
+| A role assignment is rejected during apply | The role's GUID is not in the condition, or `principal_type` is missing | Add the GUID to the condition or set `principal_type = "ServicePrincipal"` |
 | Plan fails to read an App Service | The plan role lacks the web config list actions | Check the two `Microsoft.Web/sites/...list/action` entries in the plan role |
 | `AADSTS70021: No matching federated identity record` | OIDC subject does not match | Compare the subject in the error with the credentials in Entra ID |
 | Fails right after the bootstrap apply | Role propagation delay | Wait a few minutes and re-run |
+| DefectDojo import returns `400` about `scan_type` | The name does not match the instance's parser name | List valid names at `GET /api/v2/test_types/` and copy the one you need exactly |
+| `Product ... does not exist and no product_type_name provided` | `PRODUCT_TYPE` is empty or the secret is not visible to that job | Set `PRODUCT_TYPE` at repository level |
+| Infra or app job fails at the DefectDojo import | DefectDojo or the tunnel is down, or the tunnel URL changed | Restart the tunnel, update `DEFECTDOJO_URL` and re-run |
 
 ## Design trade-offs and limitations
 
@@ -376,7 +412,8 @@ Every design choice has a cost, so here are the known ones:
 - **Auto-remediation reverts manual changes.** Anything that is not a delete is applied without asking, including deliberate portal changes. Teams who want a stricter policy can extend the approval rule to updates.
 - **The demo endpoint is public HTTP** so the DAST scan can reach it. A production setup would sit behind a WAF and TLS-terminating gateway.
 - **DefectDojo must be reachable from the internet or a self-hosted runner.**
-- **Hardening backlog:** some third-party actions in the app pipeline are referenced by version tag rather than commit SHA. The infrastructure and scanning workflows are mostly pinned.
+- **Findings upload sits on the delivery path.** The infra and app pipelines import their reports before planning or pushing, so an unreachable DefectDojo (for example a stopped `cloudflared` tunnel) can fail those jobs. Mark the import steps `continue-on-error` if reporting must never block a release.
+- **Pins need upkeep.** Actions and the base image are pinned to SHAs and digests. That stops a moved tag from changing what runs, but upstream fixes only arrive when someone bumps the pin. Dependabot (`github-actions` and `docker` ecosystems) opens those bumps as reviewable pull requests.
 
 ## Cleanup
 
@@ -394,5 +431,6 @@ terraform destroy       #this removes the state backend, CI identities and custo
 - **Least-privilege Azure RBAC:** custom roles, a read-only plan role derived from the deploy role, and ABAC-conditioned role delegation instead of broad built-in roles
 - Safe **Infrastructure as Code** delivery: plan review, saved-plan apply, state hardening and concurrency control
 - **Risk-based automation**: automatic where it is safe, human-approved where it is destructive
-- **Vulnerability management** at scale with DefectDojo, SARIF and SBOM standards
+- **Vulnerability management** at scale: every scanner (SAST, SCA, secrets, IaC, container and DAST) feeds one DefectDojo product through SARIF, SBOM and native report formats
 - Practical troubleshooting of real CI/CD, Azure RBAC and OIDC issues, documented as design decisions
+- **Software supply chain hygiene:** every third-party action and the container base image is pinned to an immutable SHA or digest, so a hijacked tag cannot inject code into a pipeline that holds cloud credentials

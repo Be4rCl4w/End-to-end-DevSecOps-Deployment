@@ -81,7 +81,7 @@ jobs:
       - name: Run Gitleaks (secret scan)
         id: gitleaks
         continue-on-error: true   # don't skip later steps; we fail the job at the end
-        uses: gitleaks/gitleaks-action@v3  
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e #v3  
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: false
@@ -164,11 +164,11 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-      #- name: Fail job if Gitleaks found secrets
-        #if: steps.gitleaks.outcome == 'failure'
-        #run: |
-          #echo "Gitleaks reported findings or failed."
-          #exit 1
+      - name: Fail job if Gitleaks found secrets
+        if: steps.gitleaks.outcome == 'failure'
+        run: |
+          echo "Gitleaks reported findings or failed."
+          exit 1
 
   upload-to-defectdojo:
     runs-on: ubuntu-latest
@@ -187,7 +187,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2.
 
-      - uses: actions/download-artifact@v4   # pin to a SHA
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: scan-*          
           merge-multiple: true     
@@ -222,7 +222,7 @@ jobs:
               echo "Skipping $file (missing or empty)"; return 0
             fi
             echo "Uploading $file as '$scan_type' ($title)"
-            curl --fail-with-body -sS -X POST "$DD_URL/api/v2/import-scan/" \
+            curl --fail-with-body -sS -X POST "$DD_URL/api/v2/reimport-scan/" \
               -H "Authorization: Token $DD_TOKEN" \
               -F "scan_type=$scan_type" \
               -F "file=@results/$file" \

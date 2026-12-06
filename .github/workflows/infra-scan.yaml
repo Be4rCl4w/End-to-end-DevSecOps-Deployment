@@ -35,6 +35,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
+      pull-requests: read
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2.
@@ -49,20 +50,38 @@ jobs:
           directory: .
           framework: terraform
           quiet: true
-          output_format: cli,sarif
-          output_file_path: console,checkov-results.sarif
+          output_format: json
+          output_file_path: reports/checkov-report.json
           soft_fail: true
 
-      - name: Upload Checkov SARIF to GitHub Security tab
+      - name: Import into DefectDojo
         # Fork PRs get a read-only token, so skip them
         if: >-
           always() &&
-          (github.event_name != 'push' ||
-           github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.full_name == github.repository))
+        uses: DefectDojo/defectdojo-action@19cdb2252df096dde1757c6c4e13158dda922311 # v1.0.0
         with:
-          sarif_file: checkov-results.sarif   # Checkov may write a folder here; upload-sarif accepts both
-          category: checkov
+          defectdojo-url: ${{ secrets.DEFECTDOJO_URL }}
+          api-token: ${{ secrets.DEFECTDOJO_TOKEN }}
+          file: checkov-report.json
+          scan-type: Checkov Scan
+          product-name: ${{ github.event.repository.name }}
+          engagement-name: 'GitHub CI'
+          product-type-name: ${{ secrets.PRODUCT_TYPE }}
+          branch-tag: ${{ github.head_ref || github.ref_name }}
+          auto-create-context: true
+          close-old-findings: false
+          active: true
+          verified: false
+
+      - name: Run Gitleaks (secret scan)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e #v3  
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: true
 
   plan:
     name: Terraform plan
