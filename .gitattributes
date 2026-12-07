@@ -3,3 +3,4 @@
 Dockerfile text eol=lf
 *.txt text eol=lf
 *.svg text eol=lf
+*.png text eol=lf
