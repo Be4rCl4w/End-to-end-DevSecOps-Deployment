@@ -371,6 +371,8 @@ pip install pre-commit
 pre-commit install
 ```
 
+![DefectDojo](docs/Screenshot.png)
+
 ## Verifying it works
 
 | To see | Do this |
