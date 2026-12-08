@@ -41,6 +41,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2.
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Run Checkov
         id: checkov
@@ -51,7 +52,7 @@ jobs:
           framework: terraform
           quiet: true
           output_format: json,sarif
-          output_file_path: reports/checkov-report.json,reports/checkov-report.sarif
+          output_file_path: checkov-report.json,checkov-report.sarif
           soft_fail: true
 
       - name: Import into DefectDojo
@@ -80,7 +81,7 @@ jobs:
         uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
         if: always()
         with:
-          sarif_file: reports/checkov-report.sarif
+          sarif_file: checkov-report.sarif
           category: checkov
 
       - name: Run Gitleaks (secret scan)
