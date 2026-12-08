@@ -50,8 +50,8 @@ jobs:
           directory: .
           framework: terraform
           quiet: true
-          output_format: json
-          output_file_path: reports/checkov-report.json
+          output_format: json,sarif
+          output_file_path: reports/checkov-report.json,reports/checkov-report.sarif
           soft_fail: true
 
       - name: Import into DefectDojo
@@ -75,6 +75,13 @@ jobs:
           close-old-findings: false
           active: true
           verified: false
+
+      - name: Upload Checkov SARIF to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@1c5b675653bb5c22dbe9b12b556ec555138e09fd # v4.38.1
+        if: always()
+        with:
+          sarif_file: reports/checkov-report.sarif
+          category: checkov
 
       - name: Run Gitleaks (secret scan)
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e #v3  

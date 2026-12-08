@@ -35,7 +35,16 @@ jobs:
         continue-on-error: true
         env:
           SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
-        run: semgrep ci
+        # Generates human-readable text output while running CI scan
+        run: |
+          semgrep ci --text > semgrep-report.txt 2>&1 || true
+          cat semgrep-report.txt
+
+      - name: Upload Semgrep Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: semgrep-report
+          path: semgrep-report.txt
 
       - name: Run Semgrep
         if: always()   # still produce semgrep.json even if "semgrep ci" failed add --error
